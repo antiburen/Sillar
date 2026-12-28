@@ -296,8 +296,18 @@ fn run(chan: &Arc<Channel>) {
                 }
             }
             ToMedia::Mse { player, op } => {
+                // La seccion se recoge aunque el reproductor ya no este: hay que cerrarla. Leida o no,
+                // se dice, para que el navegador deje de contarla.
+                let shared = match &op {
+                    sillar_protocol::MseOp::Shared { section, .. } => Some(*section),
+                    _ => None,
+                };
+                let op = mse::unshare(op);
+                if let Some(section) = shared {
+                    let _ = chan.send(&FromMedia::Taken { section }.encode());
+                }
                 if let Some(store) = players.get(&player).and_then(|p| p.mse.as_ref())
-                    && let Err(why) = store.apply(op)
+                    && let Err(why) = op.and_then(|op| store.apply(op))
                 {
                     let _ = chan.send(&FromMedia::Error { player, code: 3, message: why.into() }.encode());
                     players.remove(&player);

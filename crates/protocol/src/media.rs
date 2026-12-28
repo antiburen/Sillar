@@ -9,7 +9,7 @@ use crate::wire::{Bytes, DecodeError, Reader, Wire, Writer};
 use crate::wire_enum;
 
 /// Version de este protocolo.
-pub const MEDIA_PROTOCOL_VERSION: u16 = 6;
+pub const MEDIA_PROTOCOL_VERSION: u16 = 7;
 /// Trozo maximo de datos del medio por mensaje.
 pub const MAX_MEDIA_CHUNK: usize = 256 << 10;
 /// Mensaje maximo en cualquiera de los dos sentidos (el mayor: un paquete de video para el
@@ -158,6 +158,8 @@ wire_enum! {
         /// Ya no escribira en la memoria `memory` del decodificador `decoder` (la cambio por otra,
         /// no la llego a usar, la solto o el decodificador se cerro).
         CodecUnmapped = 26 { decoder: u32, memory: u32 },
+        /// Ha leido y cerrado la seccion de un `MseOp::Shared`: deja de contar en lo que hay en cola.
+        Taken = 27 { section: u64 },
     }
 }
 
@@ -398,6 +400,7 @@ mod tests {
             FromMedia::Ended { player: 1 },
             FromMedia::Error { player: 1, code: 3, message: "x".into() },
             FromMedia::Frame { player: 1 },
+            FromMedia::Taken { section: 40 },
             FromMedia::Resize { player: 1, width: 1280, height: 720 },
             FromMedia::GpuOpen { player: 1, codec: 1, width: 1920, height: 1080, config: Bytes(vec![0, 0, 0, 1]) },
             FromMedia::GpuPacket { player: 1, generation: 0, time: 0, duration: 1, key: true, data: Bytes(vec![1; 300_000]) },

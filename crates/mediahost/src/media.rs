@@ -11,7 +11,7 @@
 //! siguiente que se abra lanza otro.
 
 use super::mediastream;
-use super::mixer::{Listener, Meter, Mixer, Notice};
+use super::mixer::{Listener, Meter, Mixer, Notice, Readiness};
 use sillar_gpuhost::gpu::GpuHost;
 use sillar_host_base::send::post;
 use sillar_host_base::startup;
@@ -218,6 +218,8 @@ pub(crate) struct Process {
     /// Desde cuando no tiene reproductores.
     idle: Mutex<Option<Instant>>,
     dead: AtomicBool,
+    /// Secciones de `MediaSource` que le han llegado y aun no ha leido.
+    pub(crate) sent: Mutex<mediastream::Sent>,
 }
 
 impl Process {
@@ -270,6 +272,7 @@ pub(crate) struct Player {
     looping: AtomicBool,
     /// La pagina lo tiene reproduciendo.
     pub(crate) playing: AtomicBool,
+    readiness: Readiness,
     /// Ordenes recibidas antes de que hubiera proceso o reloj.
     pub early: Mutex<Early>,
     /// Fotogramas del video, para componerlos en la ventana.
@@ -277,7 +280,7 @@ pub(crate) struct Player {
     /// Tras un cambio de tamano, la del nuevo mientras no tiene imagen.
     next_frames: FrameSlot<media::Shm>,
     /// Hacia el hilo que alimenta un reproductor de Media Source Extensions.
-    mse: Mutex<Option<std::sync::mpsc::Sender<sillar_protocol::MseOp>>>,
+    mse: Mutex<Option<mediastream::MseSender>>,
     /// De incognito: decodifica en el proceso de GPU de ese perfil, que no mezcla pixeles con
     /// el normal.
     pub incognito: bool,
@@ -571,6 +574,10 @@ pub(crate) struct Inner {
     gpu_waiting: Mutex<Vec<GpuWaiting>>,
     /// Hilos `sillar-medios-mse` vivos de este navegador (ver [`MediaHub::mse_threads`]).
     mse_threads: Arc<AtomicUsize>,
+    /// Secciones de `MediaSource` que esperan turno.
+    queued: Arc<mediastream::Queued>,
+    /// El hilo que cierra las que no se usan (`None` hasta la primera).
+    closer: Mutex<Option<mediastream::Closer>>,
     /// Anillos de captura creados (ver [`capture_sound`]).
     captures: AtomicUsize,
 }
@@ -633,7 +640,7 @@ impl Inner {
         match n {
             Notice::Data { player, enough } => {
                 if let Some(p) = self.player(player) {
-                    p.tell(MediaEvent::Ready { state: if enough { 4 } else { 2 } });
+                    p.readiness.mixer(enough, |state| p.tell(MediaEvent::Ready { state }));
                 }
             }
             Notice::Audible { player, audible } => {
@@ -732,7 +739,7 @@ impl Inner {
                 }
             })
             .map_err(|e| (e.to_string(), false))?;
-        let p = Arc::new(Process { id, process, chan, idle: Mutex::new(None), dead: AtomicBool::new(false) });
+        let p = Arc::new(Process { id, process, chan, idle: Mutex::new(None), dead: AtomicBool::new(false), sent: Mutex::default() });
         let limits = startup::Limits { stall: self.cfg.start_stall.unwrap_or(START_STALL), cpu_limit: self.cfg.start_cpu_limit.unwrap_or(START_CPU_LIMIT) };
         let (got, waited) = startup::wait(&rx, &p.process, 1, limits, &|| true);
         match got.first() {
@@ -866,6 +873,12 @@ impl Inner {
         use FromMedia as F;
         let key = match &m {
             F::Hello { .. } | F::Formats { .. } => return,
+            F::Taken { section } => {
+                if let Some(p) = lock(&self.processes).get(&owner) {
+                    lock(&p.sent).taken(*section);
+                }
+                return;
+            }
             F::Want { player, .. }
             | F::VideoConfig { player, .. }
             | F::Resize { player, .. }
@@ -929,7 +942,7 @@ impl Inner {
                 mixer.set_tracks(key, has_audio, has_video);
                 p.tell(MediaEvent::Metadata { duration, width, height, has_audio, has_video, seekable: lock(&p.length).is_some() });
             }
-            F::Ready { state, .. } => p.tell(MediaEvent::Ready { state }),
+            F::Ready { state, .. } => p.readiness.process(state, |state| p.tell(MediaEvent::Ready { state })),
             F::Resize { width, height, .. } => p.tell(MediaEvent::Resize { width, height }),
             F::Buffered { ranges, suspended, .. } => {
                 let (Some(total), duration) = (*lock(&p.length), *lock(&p.duration)) else { return };
@@ -998,7 +1011,7 @@ impl Inner {
                 }
                 (self.listener)(HubEvent::Frame { page: p.page });
             }
-            F::Hello { .. } | F::Formats { .. } => {}
+            F::Hello { .. } | F::Formats { .. } | F::Taken { .. } => {}
             // Ya atendidos arriba.
             F::CodecNeeds { .. }
             | F::CodecFrame { .. }
@@ -1247,6 +1260,8 @@ impl MediaHub {
                 gpu_compositing: [AtomicBool::new(false), AtomicBool::new(false)],
                 gpu_waiting: Mutex::default(),
                 mse_threads: Arc::default(),
+                queued: Arc::default(),
+                closer: Mutex::default(),
                 captures: AtomicUsize::new(0),
             }),
         }
@@ -1623,6 +1638,7 @@ impl MediaHub {
             seeking: AtomicBool::new(false),
             looping: AtomicBool::new(false),
             playing: AtomicBool::new(false),
+            readiness: Readiness::default(),
             early: Mutex::default(),
             frames: Mutex::new(None),
             next_frames: Mutex::new(None),
@@ -1667,7 +1683,7 @@ impl MediaHub {
             return;
         }
         let key = inner.new_key();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = mediastream::mse_channel();
         let p = Arc::new(Player {
             key,
             page,
@@ -1689,6 +1705,7 @@ impl MediaHub {
             seeking: AtomicBool::new(false),
             looping: AtomicBool::new(false),
             playing: AtomicBool::new(false),
+            readiness: Readiness::default(),
             early: Mutex::default(),
             frames: Mutex::new(None),
             next_frames: Mutex::new(None),
@@ -1808,7 +1825,20 @@ impl MediaHub {
         if let Some(p) = self.find(page, id)
             && let Some(tx) = &*lock(&p.mse)
         {
-            let _ = tx.send(op);
+            tx.send(op);
+        }
+    }
+
+    /// Un `MseOp::Shared` del renderer `host`. Su seccion se recoge o se cierra siempre, haya o no
+    /// reproductor: si no, quedaria abierta alli. Nada de eso se hace en este hilo ([`Offer`]).
+    pub fn mse_shared(&self, host: u32, renderer: Arc<SandboxedProcess>, page: PageId, id: PlayerId, op: sillar_protocol::MseOp) {
+        let sillar_protocol::MseOp::Shared { section, .. } = op else { return };
+        let closer = lock(&self.inner.closer).get_or_insert_with(mediastream::closer).clone();
+        let offer = mediastream::Offer::new(renderer, section, closer);
+        if let Some(p) = self.find(page, id).filter(|p| p.host == host)
+            && let Some(tx) = &*lock(&p.mse)
+        {
+            tx.send_shared(op, offer, &self.inner.queued, (p.page, p.doc));
         }
     }
 

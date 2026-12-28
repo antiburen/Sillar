@@ -2711,6 +2711,13 @@ impl Processes {
         if let B::Codec { page, doc, decoder, op: sillar_protocol::codecs::CodecOp::Release { section } } = m {
             return self.media.codec_release(host_id, page, doc, decoder, section);
         }
+        // Tambien la de un `MediaSource`: se recoge del renderer aunque la pagina ya no este.
+        if let B::MediaMse { page, player, op: op @ sillar_protocol::MseOp::Shared { .. } } = &m {
+            if let Some(h) = self.hosts.get(&host_id) {
+                self.media.mse_shared(host_id, h.process.clone(), *page, *player, op.clone());
+            }
+            return;
+        }
         if let B::Gl { page, ctx, .. } = &m {
             self.gl_asked(host_id, *page, *ctx);
         }

@@ -1238,6 +1238,8 @@ pub const MAX_MSE_TRACKS: usize = 8;
 pub const MAX_MSE_FRAMES: usize = 4096;
 /// Bytes por mensaje `MseOp::Data`.
 pub const MAX_MSE_DATA: usize = 256 << 10;
+/// Bytes por seccion de `MseOp::Shared`: una tanda de muestras con la mas grande.
+pub const MAX_MSE_SHARED: usize = 32 << 20;
 /// Configuracion de codec de una pista (`avcC`, AudioSpecificConfig).
 pub const MAX_MSE_CONFIG: usize = 16 << 10;
 /// Muestra mas grande que se acepta.
@@ -1287,6 +1289,10 @@ wire_enum! {
         Remove = 4 { track: u32, start: i64, end: i64 },
         /// `endOfStream()` (o se volvio a abrir anadiendo datos).
         End = 5 { ended: bool },
+        /// Como `Data`, con los bytes en una seccion de memoria compartida de `len` bytes. `section`
+        /// es su handle en quien recibe el mensaje; del renderer al navegador, en el del renderer, que
+        /// el navegador recoge (y cierra alli).
+        Shared = 6 { track: u32, section: u64, len: u32 },
     }
 }
 
@@ -1307,6 +1313,7 @@ impl MseOp {
                     && tracks.iter().enumerate().all(|(i, t)| tracks[..i].iter().all(|o| o.id != t.id))
             }
             MseOp::Data { data, .. } => data.0.len() <= MAX_MSE_DATA,
+            MseOp::Shared { len, .. } => *len > 0 && *len as usize <= MAX_MSE_SHARED,
             MseOp::Frames { frames, .. } => {
                 frames.len() <= MAX_MSE_FRAMES
                     && frames.iter().all(|f| {

@@ -116,6 +116,11 @@ Limitaciones: VP9 es por software y de un solo hilo (ver las cifras en el inform
 escala de la imagen la hace la CPU; no hay elección de dispositivo de salida ni se sigue un cambio del predeterminado más
 allá de lo que haga el servidor.
 
+Los bytes de las muestras pasan en Windows por memoria compartida (tandas de más de 256 KiB): el renderer deja la sección,
+el navegador la recoge de él (nunca en el hilo de la interfaz, y solo si es una sección de ese tamaño), la pasa en solo lectura
+y el proceso de medios la copia una vez; las muestras son trozos de esa copia. Lo que aún no ha leído tiene tope (320 MiB por
+documento, 768 MiB en total); lo que pase se pierde y el reproductor falla. En Linux van en mensajes, como antes.
+
 Media Source Extensions (`MediaSource`, `SourceBuffer`, `SourceBufferList`, `URL.createObjectURL(mediaSource)`): el renderer
 demultiplexa lo que se añade con un analizador propio de MP4 fragmentado (`sillar-media::fmp4`; el de Windows exige el archivo
 entero), decide qué muestras quedan (marcas de tiempo, `timestampOffset`, ventana de añadido, sustitución de lo que había en el

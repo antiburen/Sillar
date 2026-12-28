@@ -13,12 +13,13 @@ use sillar_media::shared::{CONTROL_LEN, ring_len};
 use sillar_mediaproc::media::Shm;
 use sillar_net::{Client, Event, Fetch, Request};
 use sillar_protocol::media::{MAX_MEDIA_CHUNK, ToMedia};
-use sillar_protocol::{MediaEvent, MseOp};
-use sillar_sys::ipc::{IpcError, SharedAccess, SharedMemory};
-use sillar_sys::sandbox::MediaProfile;
-use std::sync::Arc;
+use sillar_protocol::{DocumentId, MediaEvent, MseOp, PageId};
+use sillar_sys::ipc::{IpcError, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::sandbox::{MediaProfile, SandboxedProcess};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Tramas del anillo de audio (algo mas de un segundo a 48 kHz).
@@ -291,10 +292,175 @@ pub(crate) fn run(inner: &Arc<Inner>, p: &Arc<Player>, source: &Source, request:
 const MAX_EARLY_OPS: usize = 1 << 16;
 const MAX_EARLY_BYTES: usize = 160 << 20;
 
+/// Bytes en secciones de memoria compartida que el proceso de medios aun no ha leido, por documento
+/// y entre todos; con mas, se descartan (cada renderer anade a 64 MiB/s con rafagas de 256 MiB: solo
+/// se llega con el proceso de medios parado o con un renderer hostil).
+const MAX_QUEUED_DOCUMENT: usize = 320 << 20;
+const MAX_QUEUED_TOTAL: usize = 768 << 20;
+/// Lo menos que cuenta una seccion (un bloque de direcciones): acota tambien cuantas hay.
+const SECTION_GRAIN: usize = 64 << 10;
+
+/// Lo que hay en cola en secciones, por documento.
+#[derive(Default)]
+pub(crate) struct Queued(Mutex<HashMap<(PageId, DocumentId), usize>>);
+
+/// El sitio que ocupa una seccion en esa cola hasta que se suelta.
+struct Reservation {
+    cost: usize,
+    queued: Arc<Queued>,
+    document: (PageId, DocumentId),
+}
+
+impl Reservation {
+    fn new(len: usize, queued: &Arc<Queued>, document: (PageId, DocumentId)) -> Option<Reservation> {
+        let cost = len.next_multiple_of(SECTION_GRAIN);
+        let mut held = lock(&queued.0);
+        let total: usize = held.values().sum();
+        let here = held.get(&document).copied().unwrap_or(0);
+        if here + cost > MAX_QUEUED_DOCUMENT || total + cost > MAX_QUEUED_TOTAL {
+            return None;
+        }
+        held.insert(document, here + cost);
+        Some(Reservation { cost, queued: queued.clone(), document })
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let mut held = lock(&self.queued.0);
+        if let Some(n) = held.get_mut(&self.document) {
+            *n = n.saturating_sub(self.cost);
+            if *n == 0 {
+                held.remove(&self.document);
+            }
+        }
+    }
+}
+
+/// Una seccion que un renderer dice haber dejado. Recogerla es operar sobre un handle que el elige, y
+/// cerrar uno que no sea lo que dice (un archivo o una tuberia suyos) puede no volver: nunca se hace
+/// en el hilo de la interfaz, sino en el del reproductor y, si no se va a usar, en el de
+/// [`closer`]. Sin recogerla, al soltarla se manda cerrar.
+pub(crate) struct Offer {
+    left: Option<Left>,
+    closer: Closer,
+}
+
+/// Lo que queda por recoger.
+pub(crate) struct Left {
+    renderer: Arc<SandboxedProcess>,
+    value: u64,
+}
+
+/// Hacia el hilo que cierra lo que no se llega a usar.
+pub(crate) type Closer = std::sync::mpsc::Sender<Left>;
+
+/// El hilo que cierra en los renderers las secciones que no se van a usar.
+pub(crate) fn closer() -> Closer {
+    let (tx, rx) = std::sync::mpsc::channel::<Left>();
+    let _ = std::thread::Builder::new().name("sillar-medios-secciones".into()).stack_size(128 << 10).spawn(move || {
+        for left in rx {
+            // Con longitud 0 solo se cierra.
+            let _ = SharedMemory::take_from(left.renderer.peer(), SharedHandle(left.value), 0);
+        }
+    });
+    tx
+}
+
+impl Offer {
+    pub(crate) fn new(renderer: Arc<SandboxedProcess>, value: u64, closer: Closer) -> Offer {
+        Offer { left: Some(Left { renderer, value }), closer }
+    }
+
+    fn take(mut self, len: usize) -> Option<SharedMemory> {
+        let left = self.left.take()?;
+        SharedMemory::take_from(left.renderer.peer(), SharedHandle(left.value), len).ok()
+    }
+}
+
+impl Drop for Offer {
+    fn drop(&mut self) {
+        if let Some(left) = self.left.take() {
+            let _ = self.closer.send(left);
+        }
+    }
+}
+
+/// Las secciones pasadas al proceso de medios que aun no ha dicho que leyo, por su handle alli.
+/// Cuentan hasta entonces: un proceso parado no acumula memoria sin fin.
+#[derive(Default)]
+pub(crate) struct Sent(HashMap<u64, VecDeque<(SharedMemory, Reservation)>>);
+
+impl Sent {
+    /// El proceso de medios leyo la de `section` (el valor se puede haber reutilizado: la mas vieja).
+    pub(crate) fn taken(&mut self, section: u64) {
+        if let Some(q) = self.0.get_mut(&section) {
+            q.pop_front();
+            if q.is_empty() {
+                self.0.remove(&section);
+            }
+        }
+    }
+}
+
+/// Una orden camino del proceso de medios y, si sus bytes van en memoria compartida, la seccion.
+pub(crate) struct MseItem {
+    op: MseOp,
+    section: Option<(Offer, Reservation)>,
+}
+
+/// Hacia el hilo que alimenta un reproductor de `MediaSource`.
+pub(crate) struct MseSender {
+    tx: std::sync::mpsc::Sender<MseItem>,
+}
+
+pub(crate) fn mse_channel() -> (MseSender, std::sync::mpsc::Receiver<MseItem>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    (MseSender { tx }, rx)
+}
+
+impl MseSender {
+    pub(crate) fn send(&self, op: MseOp) {
+        let _ = self.tx.send(MseItem { op, section: None });
+    }
+
+    /// Con su seccion, si cabe en lo que el documento y todos pueden tener en cola; si no, se cierra.
+    pub(crate) fn send_shared(&self, op: MseOp, offer: Offer, queued: &Arc<Queued>, document: (PageId, DocumentId)) {
+        let MseOp::Shared { len, .. } = op else { return };
+        if let Some(reservation) = Reservation::new(len as usize, queued, document) {
+            let _ = self.tx.send(MseItem { op, section: Some((offer, reservation)) });
+        }
+    }
+}
+
+/// Pasa una orden al proceso de medios. Una con seccion la recoge aqui del renderer y la pasa en
+/// solo lectura; si no es lo que dice ser, la orden se pierde (y sus muestras fallan alli).
+fn forward(p: &Player, proc: &Process, item: MseItem) -> bool {
+    let MseItem { mut op, section } = item;
+    let (Some((offer, reservation)), MseOp::Shared { section: handle, len, .. }) = (section, &mut op) else {
+        return send(p, proc, &ToMedia::Mse { player: p.key, op });
+    };
+    let Some(memory) = offer.take(*len as usize) else { return true };
+    let Ok(theirs) = memory.share_with(proc.process.peer(), SharedAccess::ReadOnly) else { return false };
+    *handle = theirs.0;
+    lock(&proc.sent).0.entry(theirs.0).or_default().push_back((memory, reservation));
+    // El handle ya esta alli: el mensaje sale aunque el reproductor se cierre, para que lo cierre. Si
+    // el proceso deja de leer, el canal se rompe por su plazo de escritura.
+    let bytes = ToMedia::Mse { player: p.key, op }.encode();
+    loop {
+        match proc.chan.send(bytes.clone()) {
+            Ok(()) => return true,
+            Err(IpcError::QueueFull) => std::thread::sleep(Duration::from_millis(5)),
+            Err(_) => return false,
+        }
+    }
+}
+
 /// Bytes que ocupa una orden guardada (los de las muestras y su lista; lo demas es poco).
 fn op_bytes(op: &MseOp) -> usize {
     match op {
         MseOp::Data { data, .. } => data.0.len(),
+        MseOp::Shared { len, .. } => *len as usize,
         MseOp::Frames { frames, .. } => frames.len().saturating_mul(std::mem::size_of::<sillar_protocol::MseFrame>()),
         MseOp::Tracks { tracks } => tracks.iter().map(|t| t.config.0.len() + 32).sum(),
         MseOp::Remove { .. } | MseOp::End { .. } => 32,
@@ -302,7 +468,7 @@ fn op_bytes(op: &MseOp) -> usize {
 }
 
 /// Reproductor de un `MediaSource`: espera a tener las pistas y pasa lo que llegue de la pagina.
-pub(crate) fn run_mse(inner: &Arc<Inner>, p: &Arc<Player>, rx: &std::sync::mpsc::Receiver<MseOp>) -> Result<(), Failure> {
+pub(crate) fn run_mse(inner: &Arc<Inner>, p: &Arc<Player>, rx: &std::sync::mpsc::Receiver<MseItem>) -> Result<(), Failure> {
     let mut early = Vec::new();
     let mut early_bytes = 0usize;
     // Hasta las pistas no hay reproductor: lo que llegue antes se guarda, acotado en mensajes y
@@ -314,20 +480,20 @@ pub(crate) fn run_mse(inner: &Arc<Inner>, p: &Arc<Player>, rx: &std::sync::mpsc:
             return Ok(());
         }
         match rx.recv() {
-            Ok(op @ MseOp::Tracks { .. }) => break op,
-            Ok(op) => {
-                early_bytes = early_bytes.saturating_add(op_bytes(&op));
+            Ok(item @ MseItem { op: MseOp::Tracks { .. }, .. }) => break item,
+            Ok(item) => {
+                early_bytes = early_bytes.saturating_add(op_bytes(&item.op));
                 if early.len() >= MAX_EARLY_OPS || early_bytes > MAX_EARLY_BYTES {
                     return Err((3, "demasiados datos antes de las pistas".into()));
                 }
-                early.push(op);
+                early.push(item);
             }
             Err(_) => return Ok(()),
         }
     };
     let Some(proc) = open(inner, p, None, None)? else { return Ok(()) };
-    for op in std::iter::once(first).chain(early) {
-        if !send(p, &proc, &ToMedia::Mse { player: p.key, op }) {
+    for item in std::iter::once(first).chain(early) {
+        if !forward(p, &proc, item) {
             return Ok(());
         }
     }
@@ -336,8 +502,8 @@ pub(crate) fn run_mse(inner: &Arc<Inner>, p: &Arc<Player>, rx: &std::sync::mpsc:
             return Ok(());
         }
         match rx.recv() {
-            Ok(op) => {
-                if !send(p, &proc, &ToMedia::Mse { player: p.key, op }) {
+            Ok(item) => {
+                if !forward(p, &proc, item) {
                     return Ok(());
                 }
             }
@@ -528,6 +694,45 @@ fn restart(p: &Player, d: &mut Download<'_>, offset: u64, retries: &mut u32) -> 
 #[cfg(test)]
 mod early_tests {
     use super::*;
+
+    /// Las secciones en cola tienen tope por documento y en total, y al soltarse lo devuelven.
+    #[test]
+    fn queued_sections_are_bounded() {
+        let queued = Arc::new(Queued::default());
+        let len = sillar_protocol::MAX_MSE_SHARED;
+        let take = |doc| Reservation::new(len, &queued, (1, doc));
+        let per_document = MAX_QUEUED_DOCUMENT / len;
+        let first: Vec<_> = (0..per_document + 3).filter_map(|_| take(1)).collect();
+        assert_eq!(first.len(), per_document);
+        // Otros documentos caben hasta el total.
+        let others: Vec<_> = (2..5).flat_map(|doc| (0..per_document).map(move |_| doc)).filter_map(take).collect();
+        assert_eq!(others.len(), MAX_QUEUED_TOTAL / len - per_document);
+        assert!(take(9).is_none());
+        drop((first, others));
+        assert!(lock(&queued.0).is_empty());
+        // Una pequena tambien cuenta: no puede haber sin fin.
+        let small = Reservation::new(1, &queued, (1, 1)).unwrap();
+        assert_eq!(small.cost, SECTION_GRAIN);
+    }
+
+    /// Lo leido por el proceso de medios deja de contar, por orden aunque se repita el handle.
+    #[test]
+    fn what_the_media_process_has_read_stops_counting() {
+        let queued = Arc::new(Queued::default());
+        let mut sent = Sent::default();
+        for len in [1usize << 20, 2 << 20] {
+            let pair = (SharedMemory::create(len).unwrap(), Reservation::new(len, &queued, (1, 1)).unwrap());
+            sent.0.entry(40).or_default().push_back(pair);
+        }
+        let held = || lock(&queued.0).values().sum::<usize>();
+        sent.taken(7);
+        assert_eq!(held(), 3 << 20);
+        sent.taken(40);
+        assert_eq!(held(), 2 << 20);
+        sent.taken(40);
+        sent.taken(40);
+        assert!(held() == 0 && sent.0.is_empty());
+    }
 
     /// Lo guardado antes de las pistas se cuenta en bytes: 65 536 ordenes de 256 KiB serian
     /// 16 GiB.

@@ -276,13 +276,61 @@ pub struct MseSample {
     pub discard: i64,
 }
 
+/// Los bytes seguidos de unas muestras, como trozos de los segmentos de los que salen: no se juntan
+/// hasta que se copian a donde van.
+#[derive(Clone, Debug, Default)]
+pub struct MseBytes {
+    /// Segmento, principio y fin.
+    parts: Vec<(std::sync::Arc<Vec<u8>>, usize, usize)>,
+    len: usize,
+}
+
+impl MseBytes {
+    /// Anade `range` de `segment`, que debe estar dentro.
+    pub fn push(&mut self, segment: &std::sync::Arc<Vec<u8>>, range: std::ops::Range<usize>) {
+        self.len += range.len();
+        match self.parts.last_mut() {
+            Some((last, _, end)) if std::sync::Arc::ptr_eq(last, segment) && *end == range.start => *end = range.end,
+            _ => self.parts.push((segment.clone(), range.start, range.end)),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Los trozos, en orden.
+    pub fn parts(&self) -> impl Iterator<Item = &[u8]> {
+        self.parts.iter().map(|(s, a, b)| &s[*a..*b])
+    }
+}
+
+impl From<Vec<u8>> for MseBytes {
+    fn from(data: Vec<u8>) -> MseBytes {
+        let mut b = MseBytes::default();
+        let len = data.len();
+        b.push(&std::sync::Arc::new(data), 0..len);
+        b
+    }
+}
+
+impl PartialEq for MseBytes {
+    fn eq(&self, other: &MseBytes) -> bool {
+        self.len == other.len && self.parts().flatten().eq(other.parts().flatten())
+    }
+}
+
 /// Lo que un `MediaSource` adjunto le pasa al reproductor de su elemento.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MseRequest {
     /// Pistas de todos sus `SourceBuffer`, cuando ya las tienen todos (o cambia un codec).
     Tracks(Vec<MseTrackInfo>),
     /// Muestras de una pista y sus bytes seguidos.
-    Samples { track: u32, samples: Vec<MseSample>, data: Vec<u8> },
+    Samples { track: u32, samples: Vec<MseSample>, data: MseBytes },
     /// Quita lo que se presenta en [start, end) (100 ns) y lo que depende de ello.
     Remove { track: u32, start: i64, end: i64 },
     /// `endOfStream()` sin error, o se reabrio.

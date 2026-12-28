@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(cost(&MseRequest::Remove { track: 1, start: 0, end: 1 }), Some((1, 64)));
         // Lo que se parte en trozos cuenta cada trozo, mas el de las muestras.
         let sample = crate::host::MseSample { pts: 0, dts: 0, duration: 1, size: 1, key: true, discard: 0 };
-        let r = MseRequest::Samples { track: 1, samples: vec![sample], data: vec![0; CHUNK_BYTES + 1] };
+        let r = MseRequest::Samples { track: 1, samples: vec![sample], data: vec![0; CHUNK_BYTES + 1].into() };
         assert_eq!(cost(&r), Some((3, CHUNK_BYTES + 41)));
     }
 }

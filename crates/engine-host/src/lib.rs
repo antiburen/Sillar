@@ -13,7 +13,7 @@ use sillar_compose::paper::{PrintError, PrintSetup, PrintedPage};
 pub use sillar_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
 use sillar_gfx::{DisplayList, IRect};
 use sillar_text::FontDb;
-pub use sillar_webapi_host::host::{MseCodec, MseRequest};
+pub use sillar_webapi_host::host::{MseBytes, MseCodec, MseRequest};
 use std::sync::Arc;
 
 pub type RequestId = u32;

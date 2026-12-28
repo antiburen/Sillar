@@ -62,7 +62,19 @@ fn size_error() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "tamano de memoria compartida fuera de limites")
 }
 
+#[cfg(not(windows))]
 impl SharedMemory {
+    /// Aqui un hijo no puede dejar nada al broker (ver [`SharedMemory::CAN_BE_TAKEN`]).
+    pub fn take_from(_: Peer<'_>, _: SharedHandle, _: usize) -> io::Result<SharedMemory> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+impl SharedMemory {
+    /// Si un hijo puede crear una region y dejarla para que el broker la recoja con
+    /// `take_from`: la comparte con su propio proceso y dice el valor.
+    pub const CAN_BE_TAKEN: bool = cfg!(windows);
+
     pub fn len(&self) -> usize {
         self.len
     }

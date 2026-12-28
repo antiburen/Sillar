@@ -701,8 +701,20 @@ impl Parser {
                     let init = init.ok_or(bad("segmento de medios sin inicializacion"))?;
                     let moof_len = data.len();
                     let moof_head = header(&data)?.map_or(8, |h| h.1);
-                    data.reserve_exact(size);
-                    data.extend_from_slice(&self.buf[start..self.at]);
+                    // Si el `mdat` es lo ultimo recibido y va detras de su `moof`, se entrega el
+                    // propio bufer, sin copiar el segmento.
+                    if self.at == self.buf.len() && start >= moof_len && self.buf[start - moof_len..start] == data[..] {
+                        data = std::mem::take(&mut self.buf);
+                        data.drain(..start - moof_len);
+                        // Lo quitado de delante y lo que sobraba del bufer no se quedan con el segmento.
+                        if data.capacity() > 2 * data.len() + (64 << 10) {
+                            data.shrink_to_fit();
+                        }
+                        self.at = 0;
+                    } else {
+                        data.reserve_exact(size);
+                        data.extend_from_slice(&self.buf[start..self.at]);
+                    }
                     let frames = parse_moof(&data[moof_head..moof_len], moof_len, head, data.len(), init)?;
                     return Ok(Some(Item::Media { frames, data }));
                 }
@@ -960,6 +972,51 @@ mod tests {
 
     fn at_hvcc(d: &[u8]) -> usize {
         d.windows(4).position(|w| w == b"hvcC").map_or(0, |a| a + 4)
+    }
+
+    /// Un segmento que llega entero al final de lo recibido sale en el mismo bufer; si no (algo
+    /// entre `moof` y `mdat`), copiado. Las muestras son las mismas.
+    #[test]
+    fn a_whole_segment_is_handed_out_without_a_copy() {
+        let mut p = Parser::default();
+        p.push(&init_segment());
+        let Ok(Some(Item::Init(init))) = p.next(None) else { panic!("sin inicializacion") };
+        let samples = |item: Option<Item>| {
+            let Some(Item::Media { frames, data }) = item else { panic!("sin muestras") };
+            let bytes: Vec<Vec<u8>> = frames.iter().map(|f| data[f.offset..f.offset + f.size].to_vec()).collect();
+            (bytes, data.as_ptr())
+        };
+        let want = [vec![0, 0, 0, 3, 0x65, 0xAA, 0xBB], vec![0, 0, 0, 2, 0x41, 0xCC]];
+        let styp = bx(b"styp", b"msdh\0\0\0\0");
+        for head in [Vec::new(), styp] {
+            let segment = cat(&[&head, &media_segment(0)]);
+            let at = segment.as_ptr();
+            p.push_vec(segment);
+            let (bytes, data) = samples(p.next(Some(&init)).unwrap());
+            assert_eq!(bytes, want);
+            assert_eq!(data, at, "copiado");
+        }
+        // Dos en un envio: el primero se copia y el ultimo se queda con el bufer.
+        let two = cat(&[&media_segment(0), &media_segment(6000)]);
+        let at = two.as_ptr();
+        p.push_vec(two);
+        let first = samples(p.next(Some(&init)).unwrap());
+        let second = samples(p.next(Some(&init)).unwrap());
+        assert_eq!((&first.0, &second.0), (&want.to_vec(), &want.to_vec()));
+        assert!(first.1 != at && second.1 == at);
+        assert!(p.next(Some(&init)).unwrap().is_none() && p.pending() == 0);
+        // Con una caja entre los dos, no van seguidos: se junta copiando.
+        let segment = media_segment(0);
+        let mdat = segment.windows(4).position(|w| w == b"mdat").unwrap() - 4;
+        let parted = cat(&[&segment[..mdat], &bx(b"free", &[0; 4]), &segment[mdat..]]);
+        p.push_vec(parted);
+        assert_eq!(samples(p.next(Some(&init)).unwrap()).0, want);
+        // Ni sale con un bufer mucho mayor que el segmento.
+        let mut roomy = Vec::with_capacity(1 << 20);
+        roomy.extend_from_slice(&media_segment(0));
+        p.push_vec(roomy);
+        let Ok(Some(Item::Media { data, .. })) = p.next(Some(&init)) else { panic!("sin muestras") };
+        assert!(data.capacity() <= 2 * data.len() + (64 << 10), "reservados {}", data.capacity());
     }
 
     fn init_segment() -> Vec<u8> {

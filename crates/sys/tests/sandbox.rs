@@ -371,3 +371,46 @@ fn a_sandboxed_child_cannot_send_to_a_listening_loop() {
     control.join().unwrap().unwrap();
     assert_eq!(got, [b"control".to_vec()]);
 }
+
+/// Hijo que deja una seccion para que la recoja el padre, como un renderer con las muestras de un
+/// video.
+#[test]
+fn section_giver_child_entry() {
+    if !sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Ok(chan) = sandbox::child_channel(Limits::default()) else { std::process::exit(3) };
+    let left = SharedMemory::create(1 << 20).and_then(|m| {
+        m.write((1 << 20) - 6, b"dentro")?;
+        m.share_with(Peer::this_process(), SharedAccess::ReadOnly)
+    });
+    let said = match left {
+        Ok(h) => h.0.to_string(),
+        Err(e) => format!("ERROR {e}"),
+    };
+    let _ = chan.send(said.as_bytes());
+    let _ = chan.recv();
+    std::process::exit(0);
+}
+
+/// Un renderer aislado puede crear una seccion y dejarsela al navegador, que se la lleva una vez.
+#[test]
+fn the_broker_takes_a_section_a_sandboxed_child_leaves() {
+    let cfg = SandboxConfig {
+        args: ["section_giver_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        limits: Limits { read_timeout: Some(Duration::from_secs(60)), ..Limits::default() },
+        ..SandboxConfig::default()
+    };
+    let (child, chan) = sandbox::launch(&cfg).unwrap();
+    let said = String::from_utf8(chan.recv().unwrap()).unwrap();
+    let value = SharedHandle(said.parse().expect(&said));
+    let peer = || Peer::process(std::os::windows::io::AsHandle::as_handle(&child));
+    let memory = SharedMemory::take_from(peer(), value, 1 << 20).unwrap();
+    let mut got = [0u8; 6];
+    memory.read((1 << 20) - 6, &mut got).unwrap();
+    assert_eq!(&got, b"dentro");
+    assert!(memory.write(0, b"x").is_err());
+    assert!(SharedMemory::take_from(peer(), value, 1 << 20).is_err(), "seguia abierta alli");
+    let _ = chan.send(b"adios");
+    assert_eq!(child.wait(Some(Duration::from_secs(60))).unwrap(), Some(0));
+}

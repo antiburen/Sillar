@@ -18,8 +18,8 @@ use sillar_mediaproc::h264_by_hand as by_hand;
 use sillar_net::{Client, Config, Request};
 use sillar_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
 use sillar_protocol::media::codec_slot_len;
-use sillar_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
-use sillar_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
+use sillar_protocol::{Bytes, ConsoleLevel, MAX_MSE_SHARED, MSE_CODEC_AAC, MediaEvent, MseFrame, MseOp, MseTrack, ToBrowser, ToRenderer};
+use sillar_sys::ipc::{Peer, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::sandbox;
 use sillar_url::Url;
 use std::cell::RefCell;
@@ -304,6 +304,22 @@ fn a_renderer_that_never_lets_go_reaches_its_cap() {
     close_and_drop(p, &[page]);
 }
 
+/// Un renderer que miente sobre las secciones con las muestras de un `MediaSource`: valores que no
+/// son nada, tamanos que no son, una ya recogida, un reproductor que no existe y muchas de golpe.
+/// Nada de eso llega al proceso de medios ni molesta al navegador, y una buena despues si llega.
+#[cfg(windows)]
+#[test]
+fn sections_that_are_not_what_they_say_are_ignored() {
+    let mut p = start("secciones");
+    let page = open(&mut p, false);
+    let evs = pump(&mut p, "secciones", |p, e| said(p, page, "secciones:") || e.iter().any(|e| matches!(e, PageEvent::Gone { .. })));
+    assert_eq!(killed(&evs, page), None);
+    let console = p.console(page).join("\n");
+    assert!(console.contains("secciones: 1 pista desconocida, 2 muestra sin datos"), "{console}");
+    assert_eq!(p.media.processes().len(), 1, "el proceso de medios sigue");
+    p.close_page(page);
+}
+
 /// Un flujo de 12 imagenes de 64x64 que no reordena: cada una sale en cuanto entra.
 fn stream() -> Vec<(bool, Vec<u8>)> {
     let (sps, pps) = (by_hand::sps_of(4, 4, 2), by_hand::pps());
@@ -438,6 +454,56 @@ fn hostile_main() -> ! {
         }
     };
     match scenario.as_str() {
+        "secciones" => {
+            let mse = |player: u32, op: MseOp| {
+                send(&ToBrowser::MediaMse { page, player, op });
+            };
+            let section = |len: usize| {
+                let memory = SharedMemory::create(len).unwrap();
+                memory.share_with(Peer::this_process(), SharedAccess::ReadOnly).unwrap().0
+            };
+            let shared = |player: u32, section: u64, len: usize| mse(player, MseOp::Shared { track: 1, section, len: len as u32 });
+            let frame = |player: u32, track: u32, size: u32| {
+                let frame = MseFrame { pts: 0, dts: 0, duration: 200_000, size, key: true, discard: 0 };
+                mse(player, MseOp::Frames { track, frames: vec![frame] });
+            };
+            for player in [1, 2] {
+                send(&ToBrowser::MediaOpenMse { page, doc, player });
+                let aac = MseTrack { id: 1, video: false, codec: MSE_CODEC_AAC, a: 48_000, b: 2, config: Bytes(vec![0x11, 0x90]), par_h: 1, par_v: 1 };
+                mse(player, MseOp::Tracks { tracks: vec![aac] });
+            }
+            // El 1 recibe una buena, y otra vez la misma ya recogida; el 2, solo mentiras. Cada
+            // reproductor recoge en su hilo: un mismo valor a los dos seria del que llegara antes.
+            let good = section(300_000);
+            shared(1, good, 300_000);
+            shared(1, good, 300_000);
+            for value in [0, 3, 0x7fff_fff0, u64::from(u32::MAX), u64::MAX, u64::MAX - 1] {
+                shared(2, value, 4096);
+            }
+            shared(2, section(1 << 20), 4096);
+            shared(2, section(4096), 1 << 20);
+            shared(99, section(4096), 4096);
+            for _ in 0..200 {
+                shared(2, 0x7fff_fff0, MAX_MSE_SHARED);
+            }
+            // Si la buena no hubiera llegado, al 1 le faltarian los datos antes que la pista.
+            frame(1, 1, 300_000);
+            frame(1, 9, 1);
+            // Si algo de lo falso hubiera llegado al 2, tendria el byte.
+            frame(2, 1, 1);
+            let mut errors = Vec::new();
+            while errors.len() < 2 {
+                match recv() {
+                    ToRenderer::Ping { seq } => {
+                        send(&ToBrowser::Pong { seq });
+                    }
+                    ToRenderer::MediaEvent { player, event: MediaEvent::Error { message, .. }, .. } => errors.push(format!("{player} {message}")),
+                    _ => {}
+                }
+            }
+            errors.sort();
+            say(format!("secciones: {}", errors.join(", ")));
+        }
         "suelta" => {
             // La otra pagina de este mismo renderer y su documento.
             let mut other = 0;

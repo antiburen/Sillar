@@ -13,13 +13,14 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
-use crate::host::{MseRequest, MseSample, MseTrackInfo};
+use crate::host::{MseBytes, MseRequest, MseSample, MseTrackInfo};
 use crate::mse_parse::{InitDesc, Kind, Parsed, StreamParser, TrackDesc};
 use crate::obj::ObjData;
 use sillar_dom::NodeId;
 use sillar_js::{CallInfo, Rooted, Runtime, Value};
 use sillar_media::fmp4::Frame;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// `SourceBuffer` por `MediaSource`.
 const MAX_BUFFERS: usize = 4;
@@ -488,7 +489,7 @@ struct Batch {
     spans: Vec<(f64, f64)>,
     meta: Vec<Meta>,
     samples: Vec<MseSample>,
-    data: Vec<u8>,
+    data: MseBytes,
 }
 
 impl Batch {
@@ -535,7 +536,7 @@ fn flush_batches(cx: &Cx, d: u64, b: u64, batches: &mut Vec<Batch>) {
 /// Las muestras se juntan en `batches`, una tanda por pista para todos los fragmentos del
 /// `appendBuffer`: un segmento de muchos fragmentos no cuesta un mensaje por cada uno. Salen
 /// antes si empieza otro grupo o pasan de [`BATCH_BYTES`]; el resto, con [`flush_batches`].
-fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &[u8], batches: &mut Vec<Batch>) -> Result<f64, &'static str> {
+fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &Arc<Vec<u8>>, batches: &mut Vec<Batch>) -> Result<f64, &'static str> {
     let media = ms_data(cx, d, sink_of).flatten();
     let mut out: Vec<MseRequest> = Vec::new();
     let mut highest = 0.0f64;
@@ -602,7 +603,7 @@ fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &[u8], batches:
                 }
             }
             batch.meta.push(Meta { pts, dts, end, key: f.key, size: f.size });
-            batch.data.extend_from_slice(&data[f.offset..f.offset + f.size]);
+            batch.data.push(data, f.offset..f.offset + f.size);
             // Al reproductor, en orden de decodificacion (el del segmento).
             batch.samples.push(MseSample {
                 pts: ticks(pts),
@@ -758,7 +759,7 @@ fn run_append(cx: &Cx, rt: &mut Runtime, sb: Value, b: u64, generation: u32) -> 
                     }
                 }
             }
-            Ok(Some(Parsed::Media { frames, data })) => match take_media(cx, d, b, frames, &data, &mut batches) {
+            Ok(Some(Parsed::Media { frames, data })) => match take_media(cx, d, b, frames, &Arc::new(data), &mut batches) {
                 Ok(h) => highest = highest.max(h),
                 Err(e) => {
                     failure = Some(e);

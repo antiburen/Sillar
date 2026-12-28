@@ -1110,6 +1110,16 @@ fn mse_frames_are_validated() {
     assert!(!op(200_000, -1).is_valid() && !op(200_000, MAX_MEDIA_TICKS + 1).is_valid() && !op(-1, 0).is_valid());
 }
 
+/// Una seccion de `MediaSource` vacia o mayor que el tope no pasa.
+#[test]
+fn mse_shared_sections_are_bounded() {
+    let op = |len: usize| MseOp::Shared { track: 1, section: u64::MAX, len: len as u32 };
+    assert!(op(1).is_valid() && op(MAX_MSE_SHARED).is_valid());
+    assert!(!op(0).is_valid() && !op(MAX_MSE_SHARED + 1).is_valid() && !op(u32::MAX as usize).is_valid());
+    let send = |len| ToBrowser::decode(&ToBrowser::MediaMse { page: 1, player: 2, op: op(len) }.encode());
+    assert!(send(4096).is_ok() && send(MAX_MSE_SHARED + 1).is_err());
+}
+
 /// Un renderer hostil: texto y HTML que juntos pasan del tope, imagenes de tamano absurdo y trozos
 /// demasiado grandes no se decodifican.
 #[test]

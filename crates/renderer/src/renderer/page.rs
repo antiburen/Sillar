@@ -948,9 +948,9 @@ impl e::Host for Bridge<'_> {
                 self.0.media_mse(player, p::MseOp::Tracks { tracks });
             }
             R::Samples { track, samples, data } => {
-                // Los bytes primero y en trozos; despues las muestras, que los consumen.
-                for c in data.chunks(p::MAX_MSE_DATA) {
-                    self.0.media_mse(player, p::MseOp::Data { track, data: p::Bytes(c.to_vec()) });
+                // Los bytes primero; despues las muestras, que los consumen.
+                for op in crate::media::mse_data(track, &data) {
+                    self.0.media_mse(player, op);
                 }
                 for c in samples.chunks(p::MAX_MSE_FRAMES) {
                     let frames = c

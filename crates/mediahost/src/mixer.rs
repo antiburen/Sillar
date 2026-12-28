@@ -52,6 +52,26 @@ pub enum Notice {
 
 pub type Listener = Arc<dyn Fn(Notice) + Send + Sync>;
 
+/// Si hay datos se lo dicen dos a la pagina: el mezclador (suena, o se quedo sin ellos) y el
+/// proceso de medios, que solo sube (2 la primera vez, 4 con todo listo). Con el sonido ya en
+/// marcha ese 2 llega atrasado, y pasarlo pararia con `waiting` lo que reproduce. Se avisa con el
+/// candado tomado para que no se crucen.
+#[derive(Default)]
+pub(crate) struct Readiness(Mutex<bool>);
+
+impl Readiness {
+    pub(crate) fn mixer(&self, enough: bool, tell: impl FnOnce(u8)) {
+        let mut sounding = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        *sounding = enough;
+        tell(if enough { 4 } else { 2 });
+    }
+
+    pub(crate) fn process(&self, state: u8, tell: impl FnOnce(u8)) {
+        let sounding = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        tell(if *sounding && state == 2 { 4 } else { state });
+    }
+}
+
 /// El sonido de un elemento que va a su pagina (`MediaElementAudioSourceNode`): el mezclador lo
 /// escribe en un anillo como si fuera un dispositivo, y el reloj avanza con lo que la pagina lee.
 struct Captured {
@@ -757,6 +777,18 @@ mod tests {
     use super::*;
     use sillar_media::shared::{CONTROL_LEN, RingWriter, SharedBytes, ring_len};
     use sillar_sys::ipc::SharedMemory;
+
+    /// El primer aviso del proceso de medios puede llegar con el sonido ya en marcha.
+    #[test]
+    fn a_late_first_report_does_not_stop_what_already_plays() {
+        let (r, mut told) = (Readiness::default(), Vec::new());
+        r.process(2, |s| told.push(s));
+        r.mixer(true, |s| told.push(s));
+        r.process(2, |s| told.push(s));
+        r.mixer(false, |s| told.push(s));
+        r.process(2, |s| told.push(s));
+        assert_eq!(told, [2, 4, 4, 2, 2]);
+    }
 
     /// Un video sin audio sigue al reloj de pared aunque el hilo del reloj se retrase: con pasos
     /// de 700 ms (equipo cargado) avanza lo mismo que con pasos de 10 ms.
