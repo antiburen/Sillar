@@ -190,7 +190,7 @@ impl Browser {
                     None => (0, String::new()),
                 };
                 // Con scripts, sin nada en curso ni nada que les pueda llegar.
-                if fetches == 0 && last != probe && probe.starts_with("complete") && probe.ends_with("|1") && self.next_task() == "rest" {
+                if fetches == 0 && last != probe && probe.starts_with("complete") && probe.ends_with("|1") && self.next_task() == "none" {
                     return Ok(());
                 }
                 let still = fetches == 0 && probe == last && (probe.is_empty() || probe.starts_with("complete"));
@@ -234,7 +234,7 @@ impl Browser {
     /// Los scripts de la pagina no tienen nada que hacer pronto.
     fn nothing_ahead(&mut self) -> bool {
         let next = self.next_task();
-        next == "none" || next == "rest" || next.parse::<u64>().is_ok_and(|ms| ms > AHEAD)
+        next == "none" || next.parse::<u64>().is_ok_and(|ms| ms > AHEAD)
     }
 
     /// Lo que contesta el motor a [`sillar_protocol::limits::NEXT_TASK`]; vacio, si no contesta.
@@ -478,7 +478,9 @@ impl Browser {
             })?;
             match frame {
                 Some(f) if f == last => {
-                    if same.elapsed() >= Duration::from_millis(34) {
+                    // Con algo a medias (una imagen por decodificar), se le da mas tiempo a otro fotograma.
+                    let calm = same.elapsed();
+                    if calm >= QUIET || calm >= Duration::from_millis(34) && self.next_task() != "busy" {
                         break;
                     }
                 }
