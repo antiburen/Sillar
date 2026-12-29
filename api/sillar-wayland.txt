@@ -15,6 +15,7 @@ Client:: fn exported_handle(&self, window: u32) -> Option<&str>
 Client:: fn fence(&mut self) -> Result<u32, Error>
 Client:: fn fetch(&mut self, selection: Selection, flavor: Flavor, deadline: Instant) -> Result<Fetch, Error>
 Client:: fn fetched(&mut self, id: u32) -> Option<io::Result<String>>
+Client:: fn headless(platform: P) -> Client<P>
 Client:: fn info(&self, id: u32) -> Option<Info>
 Client:: fn lock_pointer(&mut self, window: u32, unadjusted: bool) -> Result<bool, Error>
 Client:: fn new(platform: P) -> Result<Client<P>, Error>
