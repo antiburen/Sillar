@@ -37,8 +37,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Heap de JavaScript por pagina. Al llenarse, el script recibe un error y la pagina sigue.
-const JS_HEAP: usize = 384 << 20;
+/// Heap de JavaScript por pagina. Al llenarse, el script recibe un error y la pagina sigue. Hay
+/// paginas corrientes con mas de 500 MiB vivos; con los marcos no pasa de 1 GiB, por debajo de lo
+/// que el navegador deja crecer al proceso (`HostConfig::soft_memory_limit`).
+const JS_HEAP: usize = 768 << 20;
 /// Tiempo maximo de una tarea de script. Es mayor que el plazo con el que el navegador da
 /// la pagina por colgada: el usuario ve antes el aviso y puede esperar o cerrarla.
 const JS_TASK_TIME: Duration = Duration::from_secs(20);

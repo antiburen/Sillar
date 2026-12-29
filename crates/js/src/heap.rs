@@ -1474,6 +1474,9 @@ impl NamespaceData {
     }
 }
 
+/// Lo mas que se deja crecer un heap pequeno antes de una completa: que el limite sea alto no hace
+/// que una pagina normal guarde mas basura.
+const FULL_MARGIN_MAX: usize = 6 << 20;
 /// Trozos en los que se toma memoria de un fondo comun.
 const LEASE_CHUNK: usize = 1 << 20;
 /// Lo que se toma de mas y queda sin usar hasta que falta memoria: con ello el script todavia puede
@@ -3761,9 +3764,9 @@ impl Heap {
     }
 
     /// Bytes de objetos nuevos entre recolecciones menores: una fraccion del limite del heap
-    /// (el del renderer), entre 1 y 4 MiB, por debajo del margen de la completa.
+    /// (el del renderer), entre 1 y 3 MiB, por debajo del margen de la completa.
     pub fn young_budget(&self) -> usize {
-        (self.base_limit / 128).clamp(1 << 20, 4 << 20)
+        (self.base_limit / 128).clamp(1 << 20, FULL_MARGIN_MAX / 2)
     }
 
     /// Verificacion: guarda las marcas de la menor y prepara un marcado completo.
@@ -3966,7 +3969,7 @@ impl Heap {
         }
         self.bytes = bytes;
         let room = self.cap().saturating_sub(bytes);
-        self.threshold = bytes + (bytes / 2).clamp(256 << 10, 64 << 20).min(room / 2).max(self.base_limit / 64);
+        self.threshold = bytes + (bytes / 2).clamp(256 << 10, 64 << 20).min(room / 2).max((self.base_limit / 64).min(FULL_MARGIN_MAX));
         self.gc_pending = self.stress;
         self.after_gc = bytes;
         self.after_full = bytes;

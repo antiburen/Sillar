@@ -75,7 +75,7 @@ Probado y descartado: saltarse las menores cuando no liberan nada y la completa 
 arbol que mide lo que el presupuesto de lo nuevo vive entero en cada menor). El caso `objects` pasa de 39
 recolecciones a 24, pero solo gana un 4 % de tiempo (1 % con PGO): lo que pesa es marcar en las completas.
 
-Recolector generacional sin mover objetos: las recolecciones menores (cada 1-4 MiB nuevos, una fraccion del limite del heap)
+Recolector generacional sin mover objetos: las recolecciones menores (cada 1-3 MiB nuevos, una fraccion del limite del heap)
 solo recorren lo creado desde la anterior, lo viejo modificado (barrera de escritura en objetos y celdas) y las raices; la
 completa llega cuando el heap supera su umbral. En el modo de estres cada menor se comprueba con un marcado completo.
 Los slots y elementos se cuentan por capacidad, igual al crearlos que al recolectarlos. Reserva de vectores pequenos
