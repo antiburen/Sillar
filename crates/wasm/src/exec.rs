@@ -352,6 +352,20 @@ fn init_frame(stack: &mut [u64], base: usize, code: &Code) {
     stack[base + code.param_slots as usize..base + code.local_slots as usize].fill(0);
 }
 
+/// `init_frame` sobre la ventana del marco nuevo. Con pocas locales (lo normal) escribe cuatro ranuras
+/// de una vez en vez de llamar a `memset`: las que sobran son temporales que aun no se han escrito.
+#[inline(always)]
+fn zero_locals(r: &mut [u64; FRAME_WINDOW], code: &Code) {
+    let (p, l) = (code.param_slots as usize, code.local_slots as usize);
+    if l == p {
+        return;
+    }
+    match r.get_mut(p..p + 4) {
+        Some(four) if l - p <= 4 => four.copy_from_slice(&[0; 4]),
+        _ => r[p..l].fill(0),
+    }
+}
+
 /// `load_n` o la trampa (sin pasar por un `Result` con los bytes: su error arrastraria el valor
 /// cargado por la pila en cada carga).
 macro_rules! mload {
@@ -633,7 +647,6 @@ impl Store {
             }
             let mut base = fr.base as usize;
             let mut pc = fr.pc as usize;
-            let mut fs = code.frame_slots as usize;
             let Ok(mut r) = <&mut [u64; FRAME_WINDOW]>::try_from(&mut stack[base..base + FRAME_WINDOW]) else { trap!(StackExhausted) };
             macro_rules! put_back {
                 () => {
@@ -650,7 +663,7 @@ impl Store {
                 trap!(Unreachable);
             }
             // Cambia al marco de arriba sin salir a `'outer` si es de la misma instancia (misma
-            // memoria y mismo modulo): llamadas y retornos entre funciones de un modulo.
+            // memoria y mismo modulo): retornos entre funciones de un modulo.
             macro_rules! switch_frame {
                 () => {{
                     depth = self.frames.len();
@@ -664,7 +677,6 @@ impl Store {
                     code = &cm.code[(fr.func - nimp) as usize];
                     base = fr.base as usize;
                     pc = fr.pc as usize;
-                    fs = code.frame_slots as usize;
                     r = match <&mut [u64; FRAME_WINDOW]>::try_from(&mut stack[base..base + FRAME_WINDOW]) {
                         Ok(r) => r,
                         Err(_) => trap!(StackExhausted),
@@ -675,30 +687,6 @@ impl Store {
                     }
                 }};
             }
-            // Llamada a una funcion de WebAssembly de la misma instancia sin pasar por `do_call` ni
-            // por `'outer` (lo mismo que `do_call` + `push_frame`); si no cabe, por el camino general.
-            macro_rules! fast_call {
-                ($sf:expr, $b:expr) => {{
-                    if let Some(&FuncInst::Wasm { inst, idx, .. }) = self.funcs.get($sf as usize)
-                        && inst as usize == inst_idx
-                        && let Some(callee) = idx.checked_sub(nimp).and_then(|k| cm.code.get(k as usize))
-                    {
-                        let nb = base + $b as usize;
-                        let end = nb + FRAME_WINDOW.max(callee.frame_slots as usize);
-                        if self.frames.len() < MAX_FRAMES && end <= MAX_STACK_SLOTS {
-                            self.frames[depth - 1].pc = pc as u32;
-                            fuel!(callee.len);
-                            if stack.len() < end {
-                                stack.resize(end, 0);
-                            }
-                            init_frame(stack, nb, callee);
-                            self.frames.push(Frame { inst, func: idx, pc: 0, base: nb as u32 });
-                            switch_frame!();
-                            continue;
-                        }
-                    }
-                }};
-            }
             macro_rules! fuel {
                 ($cost:expr) => {{
                     self.fuel -= $cost as i64;
@@ -706,6 +694,39 @@ impl Store {
                         std::hint::cold_path();
                         self.fuel = FUEL_CHECK;
                         host.check_interrupt()?;
+                    }
+                }};
+            }
+            // Llamada a la funcion `k` del modulo en curso sin pasar por `do_call` ni por `'outer`
+            // (lo mismo que `do_call` + `push_frame`): el marco nuevo ya se conoce, no hay que releerlo.
+            macro_rules! call_local {
+                ($k:expr, $b:expr) => {{
+                    let k: u32 = $k;
+                    let Some(callee) = cm.code.get(k as usize) else { trap!(Unreachable) };
+                    self.frames[depth - 1].pc = pc as u32;
+                    fuel!(callee.len);
+                    let nb = base + $b as usize;
+                    // `frame_slots` es menor que la ventana (`compile_func`).
+                    let end = nb + FRAME_WINDOW;
+                    if self.frames.len() >= MAX_FRAMES || end > MAX_STACK_SLOTS {
+                        trap!(StackExhausted);
+                    }
+                    if stack.len() < end {
+                        std::hint::cold_path();
+                        stack.resize(end, 0);
+                    }
+                    let Ok(window) = <&mut [u64; FRAME_WINDOW]>::try_from(&mut stack[nb..end]) else { trap!(StackExhausted) };
+                    r = window;
+                    zero_locals(r, callee);
+                    fr = Frame { inst: fr.inst, func: k + nimp, pc: 0, base: nb as u32 };
+                    self.frames.push(fr);
+                    depth += 1;
+                    code = callee;
+                    base = nb;
+                    pc = 0;
+                    code_ins = &code.ins;
+                    if !code_ins.len().is_power_of_two() {
+                        trap!(Unreachable);
                     }
                 }};
             }
@@ -881,6 +902,93 @@ impl Store {
                         let (x, y, z) = (<f64 as Get>::get(r[ix(a as u32)]), <f64 as Get>::get(r[ix(b as u32)]), <f64 as Get>::get(r[ix(c as u32)]));
                         r[ix(d as u32)] = Put::put(z - x * y);
                     }
+                    Ins::LoadPair { a, v1, v2, off1, off2 } => {
+                        // La primera no escribe la direccion (`fused`).
+                        let p = r[ix(a as u32)] as u32 as usize;
+                        r[ix(v1 as u32)] = u32::from_le_bytes(mload!(4, heap, p + off1 as usize)) as u64;
+                        r[ix(v2 as u32)] = u32::from_le_bytes(mload!(4, heap, p + off2 as usize)) as u64;
+                        pc += 1;
+                    }
+                    Ins::StorePair { a, v1, v2, off1, off2 } => {
+                        let p = r[ix(a as u32)] as u32 as usize;
+                        store!(r, heap, crate::ins::M { v: 0, a: a as u32, off: off1 as u32 }, (r[ix(v1 as u32)] as u32).to_le_bytes());
+                        if !crate::mem::Heap::st(&mut heap, p + off2 as usize, (r[ix(v2 as u32)] as u32).to_le_bytes()) {
+                            trap!(MemoryOutOfBounds);
+                        }
+                        pc += 1;
+                    }
+                    Ins::IncMem { v, t, a, off, imm } => {
+                        let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                        let x = u32::from_le_bytes(load!(r, heap, m, 4));
+                        r[ix(v as u32)] = x as u64;
+                        let y = x.wrapping_add(imm);
+                        r[ix(t as u32)] = y as u64;
+                        store!(r, heap, m, y.to_le_bytes());
+                        pc += 2;
+                    }
+                    Ins::LoadAddStore { v, a, off, d, y } => {
+                        let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                        r[ix(v as u32)] = u32::from_le_bytes(load!(r, heap, m, 4)) as u64;
+                        let x = (r[ix(v as u32)] as u32).wrapping_add(r[ix(y as u32)] as u32);
+                        r[ix(d as u32)] = x as u64;
+                        store!(r, heap, m, x.to_le_bytes());
+                        pc += 2;
+                    }
+                    Ins::MulAddI32 { d, m, n, e, s } => {
+                        let x = (r[ix(m as u32)] as u32).wrapping_mul(r[ix(n as u32)] as u32);
+                        r[ix(d as u32)] = x as u64;
+                        r[ix(e as u32)] = (r[ix(s as u32)] as u32).wrapping_add(x) as u64;
+                        pc += 1;
+                    }
+                    Ins::F32LoadMul { v, a, off, d, x } => {
+                        let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                        r[ix(v as u32)] = u32::from_le_bytes(load!(r, heap, m, 4)) as u64;
+                        r[ix(d as u32)] = Put::put(<f32 as Get>::get(r[ix(x as u32)]) * <f32 as Get>::get(r[ix(v as u32)]));
+                        pc += 1;
+                    }
+                    Ins::F32LoadMulAdd { v, a, off, d, x, c } => {
+                        let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                        r[ix(v as u32)] = u32::from_le_bytes(load!(r, heap, m, 4)) as u64;
+                        let p = <f32 as Get>::get(r[ix(x as u32)]) * <f32 as Get>::get(r[ix(v as u32)]);
+                        r[ix(d as u32)] = Put::put(p + <f32 as Get>::get(r[ix(c as u32)]));
+                        pc += 1;
+                    }
+                    Ins::F32LoadMulAdd2 { v, a, off1, off2, d, x1, x2 } => {
+                        for (off, x) in [(off1, x1), (off2, x2)] {
+                            let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                            r[ix(v as u32)] = u32::from_le_bytes(load!(r, heap, m, 4)) as u64;
+                            let p = <f32 as Get>::get(r[ix(x as u32)]) * <f32 as Get>::get(r[ix(v as u32)]);
+                            r[ix(d as u32)] = Put::put(p + <f32 as Get>::get(r[ix(d as u32)]));
+                        }
+                        pc += 3;
+                    }
+                    Ins::LoadBrNzFuel { v, a, off, cost, t } => {
+                        let m = crate::ins::M { v: 0, a: a as u32, off: off as u32 };
+                        let x = u32::from_le_bytes(load!(r, heap, m, 4));
+                        r[ix(v as u32)] = x as u64;
+                        if x != 0 {
+                            fuel!(cost);
+                            pc = t as usize;
+                        } else {
+                            pc += 1;
+                        }
+                    }
+                    Ins::GlobalFrame { d, t, g, imm } => {
+                        let gi = self.instances[inst_idx].globals[g as usize] as usize;
+                        let x = self.globals[gi].lo;
+                        r[ix(d as u32)] = x;
+                        let y = (x as u32).wrapping_add(imm) as u64;
+                        r[ix(t as u32)] = y;
+                        self.globals[gi].lo = y;
+                        pc += 2;
+                    }
+                    Ins::AddIGlobalSet { t, x, g, imm } => {
+                        let y = (r[ix(x as u32)] as u32).wrapping_add(imm) as u64;
+                        r[ix(t as u32)] = y;
+                        let gi = self.instances[inst_idx].globals[g as usize] as usize;
+                        self.globals[gi].lo = y;
+                        pc += 1;
+                    }
                     Ins::I32Add3 { d, a, b, c } => {
                         r[ix(d as u32)] = (r[ix(a as u32)] as u32).wrapping_add(r[ix(b as u32)] as u32).wrapping_add(r[ix(c as u32)] as u32) as u64;
                     }
@@ -925,15 +1033,41 @@ impl Store {
                         self.frames.pop();
                         switch_frame!();
                     }
+                    Ins::ReturnCopy { d, s } => {
+                        r[ix(d as u32)] = r[ix(s as u32)];
+                        self.frames.pop();
+                        switch_frame!();
+                    }
+                    Ins::CallLocal { .. } | Ins::CallLocalCopy { .. } | Ins::CallLocalCopy2 { .. } | Ins::CallLocalConst { .. } => {
+                        // Primero las copias de la fundida; la llamada es una para las cuatro.
+                        let (k, b) = match *ins {
+                            Ins::CallLocal { k, base: b } => (k, b),
+                            Ins::CallLocalCopy { k, base: b, d, s } => {
+                                r[ix(d as u32)] = r[ix(s as u32)];
+                                pc += 1;
+                                (k, b as u32)
+                            }
+                            Ins::CallLocalCopy2 { k, base: b, d, s1, s2 } => {
+                                r[ix(d as u32)] = r[ix(s1 as u32)];
+                                r[ix(d as u32 + 1)] = r[ix(s2 as u32)];
+                                pc += 2;
+                                (k, b as u32)
+                            }
+                            Ins::CallLocalConst { k, base: b, d, v } => {
+                                r[ix(d as u32)] = v as u64;
+                                pc += 1;
+                                (k, b as u32)
+                            }
+                            _ => trap!(Unreachable),
+                        };
+                        call_local!(k, b);
+                    }
                     Ins::Call { f, base: b } | Ins::ReturnCall { f, base: b } => {
                         let sf = self.instances[inst_idx].funcs[f as usize];
-                        if matches!(*ins, Ins::Call { .. }) {
-                            fast_call!(sf, b);
-                        }
                         let tail = matches!(*ins, Ins::ReturnCall { .. });
                         self.frames[depth - 1].pc = pc as u32;
                         drop(heap);
-                        match self.do_call(host, stack, mem_id, mem, base + fs, sf, base, b as usize, tail, depth) {
+                        match self.do_call(host, stack, mem_id, mem, base + code.frame_slots as usize, sf, base, b as usize, tail, depth) {
                             Ok(()) => continue 'outer,
                             Err(Trap { kind: TrapKind::Exception(e) }) => {
                                 pending = Some((e, pc as u32 - 1));
@@ -942,7 +1076,23 @@ impl Store {
                             Err(t) => return Err(t),
                         }
                     }
-                    Ins::CallIndirect { base: b, side } | Ins::ReturnCallIndirect { base: b, side } => {
+                    Ins::CallIndirect { .. } | Ins::CallIndirectCopy { .. } | Ins::CallIndirectCopy2 { .. } | Ins::ReturnCallIndirect { .. } => {
+                        let (b, side, tail) = match *ins {
+                            Ins::CallIndirect { base: b, side } => (b, side, false),
+                            Ins::CallIndirectCopy { side, base: b, d, s } => {
+                                r[ix(d as u32)] = r[ix(s as u32)];
+                                pc += 1;
+                                (b as u32, side, false)
+                            }
+                            Ins::CallIndirectCopy2 { side, base: b, d, s1, s2 } => {
+                                r[ix(d as u32)] = r[ix(s1 as u32)];
+                                r[ix(d as u32 + 1)] = r[ix(s2 as u32)];
+                                pc += 2;
+                                (b as u32, side as u32, false)
+                            }
+                            Ins::ReturnCallIndirect { base: b, side } => (b, side, true),
+                            _ => trap!(Unreachable),
+                        };
                         let Side::CallIndirect { ty, table, idx } = code.side[side as usize] else { trap!(Unreachable) };
                         let inst = &self.instances[inst_idx];
                         let t = &self.tables[inst.tables[table as usize] as usize];
@@ -953,23 +1103,27 @@ impl Store {
                         }
                         let sf = (e - 1) as u32;
                         let want_ty = inst.types[ty as usize];
-                        let have = self.funcs[sf as usize].ty();
+                        // Una sola lectura de la funcion: su tipo y donde esta.
+                        let (have, local) = match self.funcs[sf as usize] {
+                            FuncInst::Wasm { inst, idx, ty } => (ty, (inst as usize == inst_idx && !tail).then_some(idx)),
+                            FuncInst::Host { ty, .. } => (ty, None),
+                        };
                         if have != want_ty && !types::concrete_subtype(&self.registry.types, have, want_ty) {
                             trap!(IndirectCallTypeMismatch);
                         }
-                        if matches!(*ins, Ins::CallIndirect { .. }) {
-                            fast_call!(sf, b);
-                        }
-                        let tail = matches!(*ins, Ins::ReturnCallIndirect { .. });
-                        self.frames[depth - 1].pc = pc as u32;
-                        drop(heap);
-                        match self.do_call(host, stack, mem_id, mem, base + fs, sf, base, b as usize, tail, depth) {
-                            Ok(()) => continue 'outer,
-                            Err(Trap { kind: TrapKind::Exception(e) }) => {
-                                pending = Some((e, pc as u32 - 1));
-                                continue 'outer;
+                        if let Some(k) = local.and_then(|idx| idx.checked_sub(nimp)) {
+                            call_local!(k, b);
+                        } else {
+                            self.frames[depth - 1].pc = pc as u32;
+                            drop(heap);
+                            match self.do_call(host, stack, mem_id, mem, base + code.frame_slots as usize, sf, base, b as usize, tail, depth) {
+                                Ok(()) => continue 'outer,
+                                Err(Trap { kind: TrapKind::Exception(e) }) => {
+                                    pending = Some((e, pc as u32 - 1));
+                                    continue 'outer;
+                                }
+                                Err(t) => return Err(t),
                             }
-                            Err(t) => return Err(t),
                         }
                     }
                     Ins::CallRef { base: b, side } | Ins::ReturnCallRef { base: b, side } => {
@@ -981,7 +1135,7 @@ impl Store {
                         let tail = matches!(*ins, Ins::ReturnCallRef { .. });
                         self.frames[depth - 1].pc = pc as u32;
                         drop(heap);
-                        match self.do_call(host, stack, mem_id, mem, base + fs, (e - 1) as u32, base, b as usize, tail, depth) {
+                        match self.do_call(host, stack, mem_id, mem, base + code.frame_slots as usize, (e - 1) as u32, base, b as usize, tail, depth) {
                             Ok(()) => continue 'outer,
                             Err(Trap { kind: TrapKind::Exception(e) }) => {
                                 pending = Some((e, pc as u32 - 1));
@@ -1225,7 +1379,7 @@ impl Store {
                     Ins::Gc { op, base: b, x, y } => {
                         self.frames[depth - 1].pc = pc as u32;
                         // Solo la parte viva de la pila (hasta el final de este marco) cuenta como raiz.
-                        self.gc_exec(op, inst_idx as u32, &mut stack[..base + fs], base + b as usize, x, y)?;
+                        self.gc_exec(op, inst_idx as u32, &mut stack[..base + code.frame_slots as usize], base + b as usize, x, y)?;
                         continue 'outer;
                     }
                     Ins::Simd { op, base: b, imm } => crate::simd::exec(op, r, b as usize, imm, &code.consts)?,
@@ -1509,11 +1663,20 @@ impl Store {
                 }
             }
             FuncInst::Host { ty, id } => {
-                let ft = self.registry.func(ty).clone();
-                let mut args = Vec::with_capacity(ft.params.len());
+                // Sin copiar el tipo; hasta ocho argumentos, sin reservar.
+                let ft = self.registry.func(ty);
+                let (nparams, nresults) = (ft.params.len(), ft.results.len());
+                let mut few = [Val::I32(0); 8];
+                let mut many = Vec::new();
+                let args: &mut [Val] = if nparams <= few.len() {
+                    &mut few[..nparams]
+                } else {
+                    many.resize(nparams, Val::I32(0));
+                    &mut many
+                };
                 let mut k = base + b;
-                for &t in &ft.params {
-                    args.push(self.val_from_slots(t, &stack[k..]));
+                for (a, &t) in args.iter_mut().zip(&ft.params) {
+                    *a = self.val_from_slots(t, &stack[k..]);
                     k += if t == types::ValType::V128 { 2 } else { 1 };
                 }
                 // El anfitrion puede volver a entrar: todo vuelve al almacen mientras tanto.
@@ -1525,22 +1688,27 @@ impl Store {
                 // Las llamadas que haga el anfitrion empiezan despues del marco actual.
                 self.sp = frame_end;
                 self.stack = std::mem::take(stack);
-                let res = host.call(self, id, &args);
+                let res = host.call(self, id, args);
                 *stack = std::mem::take(&mut self.stack);
                 self.sp = saved_sp;
                 let res = res?;
-                if res.len() != ft.results.len() {
+                if res.len() != nresults {
                     return Err(Trap::new(TrapKind::Host("host function returned the wrong number of results".into())));
                 }
-                let mut s = Vec::new();
+                let mut dst = if tail { base } else { base + b };
+                let words: usize = res.iter().map(|v| if matches!(v, Val::V128(_)) { 2 } else { 1 }).sum();
+                if stack.len() < dst + words {
+                    stack.resize(dst + words, 0);
+                }
                 for v in res {
-                    Store::val_to_slots(v, &mut s);
+                    let (lo, hi) = Store::val_bits(v);
+                    stack[dst] = lo;
+                    dst += 1;
+                    if let Some(hi) = hi {
+                        stack[dst] = hi;
+                        dst += 1;
+                    }
                 }
-                let dst = if tail { base } else { base + b };
-                if stack.len() < dst + s.len() {
-                    stack.resize(dst + s.len(), 0);
-                }
-                stack[dst..dst + s.len()].copy_from_slice(&s);
                 if tail {
                     self.frames.pop();
                 }

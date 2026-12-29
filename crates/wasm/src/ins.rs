@@ -84,7 +84,7 @@ pub(crate) enum Ins {
         a: u16,
         imm: u32,
         t: u32,
-        cost: u32,
+        cost: u16,
     },
     /// Almacen de una constante en la memoria 0 de 32 bits (extendida con ceros hasta el ancho del
     /// almacen). Una variante por ancho: sin decidirlo al ejecutar.
@@ -207,7 +207,7 @@ pub(crate) enum Ins {
         imm: i16,
         cost: u16,
         k: u32,
-        t: u32,
+        t: u16,
     },
     /// Carga de 16 bits con el indice leido de una tabla de i32: `i2 = mem32[(i << sh1) + imm]` y
     /// `v = mem16[b + (i2 << sh2)]` (con signo o sin el).
@@ -362,6 +362,146 @@ pub(crate) enum Ins {
         t: u32,
     },
     Return,
+    /// Llamada directa a la funcion `k` del propio modulo (sin las importadas).
+    CallLocal {
+        k: u32,
+        base: u32,
+    },
+    // ---------- parejas y ternas fundidas (`fuse_pairs`) ----------
+    // Cada una hace, en orden, lo mismo que las instrucciones que sustituye y salta las demas, que
+    // siguen en su sitio para quien salte a ellas.
+    /// `Copy` y `CallLocal`.
+    CallLocalCopy {
+        k: u32,
+        base: u16,
+        d: u16,
+        s: u16,
+    },
+    /// Dos `Copy` a ranuras seguidas (`d` y `d + 1`) y `CallLocal`.
+    CallLocalCopy2 {
+        k: u32,
+        base: u16,
+        d: u16,
+        s1: u16,
+        s2: u16,
+    },
+    /// `Const` (de 32 bits) y `CallLocal`.
+    CallLocalConst {
+        k: u32,
+        base: u16,
+        d: u16,
+        v: u32,
+    },
+    /// `Copy` y `CallIndirect`.
+    CallIndirectCopy {
+        side: u32,
+        base: u16,
+        d: u16,
+        s: u16,
+    },
+    /// Dos `Copy` a ranuras seguidas (`d` y `d + 1`) y `CallIndirect`.
+    CallIndirectCopy2 {
+        side: u16,
+        base: u16,
+        d: u16,
+        s1: u16,
+        s2: u16,
+    },
+    /// `Copy` y `Return`.
+    ReturnCopy {
+        d: u16,
+        s: u16,
+    },
+    /// Dos cargas de 32 bits con la direccion en la misma ranura (la primera no la cambia).
+    LoadPair {
+        a: u16,
+        v1: u16,
+        v2: u16,
+        off1: u16,
+        off2: u16,
+    },
+    /// Dos almacenamientos de 32 bits con la direccion en la misma ranura.
+    StorePair {
+        a: u16,
+        v1: u16,
+        v2: u16,
+        off1: u16,
+        off2: u16,
+    },
+    /// Carga `v`, `t = v + imm` y almacenamiento de `t` en la misma direccion.
+    IncMem {
+        v: u16,
+        t: u16,
+        a: u16,
+        off: u16,
+        imm: u32,
+    },
+    /// Carga `v`, `d = v + y` y almacenamiento de `d` en la misma direccion.
+    LoadAddStore {
+        v: u16,
+        a: u16,
+        off: u16,
+        d: u16,
+        y: u16,
+    },
+    /// `d = m * n` y `e = s + d` (i32).
+    MulAddI32 {
+        d: u16,
+        m: u16,
+        n: u16,
+        e: u16,
+        s: u16,
+    },
+    /// Carga `v` y `d = x * v` (f32).
+    F32LoadMul {
+        v: u16,
+        a: u16,
+        off: u16,
+        d: u16,
+        x: u16,
+    },
+    /// Carga `v` y `d = x * v + c` (f32, redondeando cada paso).
+    F32LoadMulAdd {
+        v: u16,
+        a: u16,
+        off: u16,
+        d: u16,
+        x: u16,
+        c: u16,
+    },
+    /// Dos `F32LoadMulAdd` seguidas que acumulan en `d` con la misma base: un producto escalar.
+    F32LoadMulAdd2 {
+        v: u16,
+        a: u16,
+        off1: u16,
+        off2: u16,
+        d: u16,
+        x1: u16,
+        x2: u16,
+    },
+    /// Carga i32 en `v` y salto de vuelta a un bucle si no es cero.
+    LoadBrNzFuel {
+        v: u16,
+        a: u16,
+        off: u16,
+        cost: u16,
+        t: u32,
+    },
+    /// `global.get` en `d`, `t = d + imm` y `global.set` de `t` (entrada a una funcion con marco en la
+    /// pila de memoria).
+    GlobalFrame {
+        d: u16,
+        t: u16,
+        g: u16,
+        imm: u32,
+    },
+    /// `t = x + imm` y `global.set` de `t` (salida de esa funcion).
+    AddIGlobalSet {
+        t: u16,
+        x: u16,
+        g: u16,
+        imm: u32,
+    },
     Call {
         f: u32,
         base: u32,

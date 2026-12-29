@@ -1427,7 +1427,8 @@ impl<'a> Tr<'a> {
             Op::Call(f) => {
                 let ty = self.m.funcs[*f as usize];
                 let f = *f;
-                self.call_like(ty, 0, |_, base| Ins::Call { f, base }, false);
+                let local = f.checked_sub(self.m.num_imported_funcs);
+                self.call_like(ty, 0, |_, base| local.map_or(Ins::Call { f, base }, |k| Ins::CallLocal { k, base }), false);
             }
             Op::ReturnCall(f) => {
                 let ty = self.m.funcs[*f as usize];
@@ -1855,6 +1856,7 @@ pub(crate) fn compile_func(m: &Module, f: u32, body: &FuncBody) -> Result<Code, 
     }
     t.code.frame_slots = t.max_slot;
     fuse_branches(&mut t.code.ins);
+    fuse_pairs(&mut t.code.ins);
     // Longitud potencia de dos (relleno de `unreachable`): el interprete enmascara el contador y asi
     // no comprueba limites en cada instruccion.
     t.code.len = t.code.ins.len() as u32;
@@ -1883,7 +1885,11 @@ fn fuse_branches(ins: &mut [Ins]) {
             Ins::BrIf { c, .. } => Ins::BrIfFuel { c, t, cost },
             Ins::BrIfNot { c, .. } => Ins::BrIfNotFuel { c, t, cost },
             Ins::BrCmp { op, a, b, .. } => Ins::BrCmpFuel { op, a: n16(a), b: n16(b), cost, t },
-            Ins::BrCmpI { op, a, imm, .. } => Ins::BrCmpIFuel { op, a: n16(a), imm, t, cost },
+            // El coste va en 16 bits: un bucle mas largo sigue saltando a su `Fuel`.
+            Ins::BrCmpI { op, a, imm, .. } => match u16::try_from(cost) {
+                Ok(cost) => Ins::BrCmpIFuel { op, a: n16(a), imm, t, cost },
+                Err(_) => continue,
+            },
             x => x,
         };
     }
@@ -1922,12 +1928,13 @@ fn fuse_branches(ins: &mut [Ins]) {
                 }
                 let cmpi = match next {
                     Ins::BrCmpI { op, a, imm, t } => Some((op, a, imm, t, 0)),
-                    Ins::BrCmpIFuel { op, a, imm, t, cost } => Some((op, a as u32, imm, t, cost)),
+                    Ins::BrCmpIFuel { op, a, imm, t, cost } => Some((op, a as u32, imm, t, u32::from(cost))),
                     _ => None,
                 };
                 if let Some((op, a, k, t, cost)) = cmpi
                     && a == x.d
                     && let Ok(cost) = u16::try_from(cost)
+                    && let Ok(t) = u16::try_from(t)
                 {
                     ins[i] = Ins::I32AddIBrCmpI { op, d, imm, cost, k, t };
                 }
@@ -1970,6 +1977,89 @@ fn fuse_branches(ins: &mut [Ins]) {
             ins[i] = Ins::I32AddI2Br { d1, imm1, d2, imm2, cost, t: t2 };
         }
     }
+}
+
+/// Parejas y ternas de instrucciones seguidas que van en una. Como en `fuse_branches`, no cambia la
+/// posicion de ninguna: la fundida ocupa la de la primera y salta las que ha hecho, que siguen ahi
+/// para quien salte a ellas. Hace lo mismo que ellas en el mismo orden (escribe las mismas ranuras),
+/// asi que no necesita saber que valores se leen despues. Se mira de izquierda a derecha: cada
+/// posicion lee las siguientes antes de que se fundan.
+fn fuse_pairs(ins: &mut [Ins]) {
+    for i in 0..ins.len().saturating_sub(1) {
+        if let Some(x) = fused(ins[i], ins[i + 1], ins.get(i + 2).copied()) {
+            ins[i] = x;
+        }
+    }
+    // Sobre lo ya fundido: dos cargas con su producto y suma al mismo acumulador. La segunda queda
+    // dos instrucciones detras (la de en medio es la que sustituyo la primera).
+    for i in 0..ins.len().saturating_sub(2) {
+        if let (Ins::F32LoadMulAdd { v, a, off, d, x, c }, Ins::F32LoadMulAdd { v: v2, a: a2, off: off2, d: d2, x: x2, c: c2 }) = (ins[i], ins[i + 2])
+            && (v2, a2, d2, c, c2) == (v, a, d, d, d)
+        {
+            ins[i] = Ins::F32LoadMulAdd2 { v, a, off1: off, off2, d, x1: x, x2 };
+        }
+    }
+}
+
+/// La instruccion que sustituye a `x` (seguida de `y` y `z`), si la hay. Las que no caben en sus
+/// campos de 16 bits se quedan como estan.
+fn fused(x: Ins, y: Ins, z: Option<Ins>) -> Option<Ins> {
+    let n = |v: u32| u16::try_from(v).ok();
+    Some(match (x, y) {
+        (Ins::Copy { d, s }, Ins::Copy { d: d2, s: s2 }) => match z {
+            Some(Ins::CallLocal { k, base }) if d2 == d + 1 => Ins::CallLocalCopy2 { k, base: n(base)?, d: n(d)?, s1: n(s)?, s2: n(s2)? },
+            Some(Ins::CallIndirect { base, side }) if d2 == d + 1 => Ins::CallIndirectCopy2 { side: n(side)?, base: n(base)?, d: n(d)?, s1: n(s)?, s2: n(s2)? },
+            _ => return None,
+        },
+        (Ins::Copy { d, s }, Ins::CallLocal { k, base }) => Ins::CallLocalCopy { k, base: n(base)?, d: n(d)?, s: n(s)? },
+        (Ins::Copy { d, s }, Ins::CallIndirect { base, side }) => Ins::CallIndirectCopy { side, base: n(base)?, d: n(d)?, s: n(s)? },
+        (Ins::Copy { d, s }, Ins::Return) => Ins::ReturnCopy { d: n(d)?, s: n(s)? },
+        (Ins::Const { d, v }, Ins::CallLocal { k, base }) => Ins::CallLocalConst { k, base: n(base)?, d: n(d)?, v: u32::try_from(v).ok()? },
+        (Ins::I32Load(m), Ins::I32AddI(a)) if a.a == m.v => match z {
+            Some(Ins::I32Store(st)) if st.v == a.d && st.a == m.a && st.off == m.off => {
+                Ins::IncMem { v: n(m.v)?, t: n(a.d)?, a: n(m.a)?, off: n(m.off)?, imm: a.imm }
+            }
+            _ => return None,
+        },
+        (Ins::I32Load(m), Ins::I32Add(b)) if b.a == m.v || b.b == m.v => match z {
+            Some(Ins::I32Store(st)) if st.v == b.d && st.a == m.a && st.off == m.off => {
+                let y = if b.a == m.v { b.b } else { b.a };
+                Ins::LoadAddStore { v: n(m.v)?, a: n(m.a)?, off: n(m.off)?, d: n(b.d)?, y: n(y)? }
+            }
+            _ => return None,
+        },
+        (Ins::F32Load(l), Ins::F32MulAdd { d, a, b, c }) if u32::from(a) == l.v || u32::from(b) == l.v => {
+            // El producto conmuta (la carga util de un NaN es libre).
+            let other = if u32::from(b) == l.v { a } else { b };
+            Ins::F32LoadMulAdd { v: n(l.v)?, a: n(l.a)?, off: n(l.off)?, d, x: other, c }
+        }
+        (Ins::F32Load(l), Ins::F32Mul(m)) if m.a == l.v || m.b == l.v => {
+            let other = if m.b == l.v { m.a } else { m.b };
+            Ins::F32LoadMul { v: n(l.v)?, a: n(l.a)?, off: n(l.off)?, d: n(m.d)?, x: n(other)? }
+        }
+        (Ins::I32Load(l), Ins::BrIfFuel { c, t, cost }) if c == l.v => Ins::LoadBrNzFuel { v: n(l.v)?, a: n(l.a)?, off: n(l.off)?, cost: n(cost)?, t },
+        (Ins::I32Load(p) | Ins::F32Load(p), Ins::I32Load(q) | Ins::F32Load(q)) if p.a == q.a && p.v != p.a => {
+            // Si la segunda carga es el principio de una fusion mejor, no se la quita.
+            if matches!(z, Some(Ins::I32AddI(a)) if a.a == q.v) {
+                return None;
+            }
+            Ins::LoadPair { a: n(p.a)?, v1: n(p.v)?, v2: n(q.v)?, off1: n(p.off)?, off2: n(q.off)? }
+        }
+        (Ins::I32Store(p) | Ins::F32Store(p), Ins::I32Store(q) | Ins::F32Store(q)) if p.a == q.a => {
+            Ins::StorePair { a: n(p.a)?, v1: n(p.v)?, v2: n(q.v)?, off1: n(p.off)?, off2: n(q.off)? }
+        }
+        (Ins::I32Mul(m), Ins::I32Add(b)) if b.a == m.d || b.b == m.d => {
+            let s = if b.b == m.d { b.a } else { b.b };
+            // `s` se lee despues de escribir `d`, como en la pareja sin fundir.
+            Ins::MulAddI32 { d: n(m.d)?, m: n(m.a)?, n: n(m.b)?, e: n(b.d)?, s: n(s)? }
+        }
+        (Ins::GlobalGet { d, g }, Ins::I32AddI(a)) if a.a == d => match z {
+            Some(Ins::GlobalSet { s, g: g2 }) if s == a.d && g2 == g => Ins::GlobalFrame { d: n(d)?, t: n(a.d)?, g: n(g)?, imm: a.imm },
+            _ => return None,
+        },
+        (Ins::I32AddI(a), Ins::GlobalSet { s, g }) if s == a.d => Ins::AddIGlobalSet { t: n(a.d)?, x: n(a.a)?, g: n(g)?, imm: a.imm },
+        _ => return None,
+    })
 }
 
 /// Ranuras extra que necesita el cuerpo: una por `try` heredado y las de los parametros de cada `if`.

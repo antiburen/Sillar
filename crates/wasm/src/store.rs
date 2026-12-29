@@ -526,18 +526,23 @@ impl Store {
 
     /// Escribe un valor en ranuras.
     pub(crate) fn val_to_slots(v: Val, out: &mut Vec<u64>) {
-        match v {
-            Val::I32(x) => out.push(x as u32 as u64),
-            Val::I64(x) => out.push(x as u64),
-            Val::F32(x) => out.push(x as u64),
-            Val::F64(x) => out.push(x),
-            Val::V128(x) => {
-                out.push(x as u64);
-                out.push((x >> 64) as u64);
-            }
-            Val::FuncRef(r) | Val::ExternRef(r) | Val::ExnRef(r) => out.push(r.map_or(0, |x| x as u64 + 1)),
-            Val::AnyRef(v) => out.push(v),
-        }
+        let (lo, hi) = Store::val_bits(v);
+        out.push(lo);
+        out.extend(hi);
+    }
+
+    /// Las ranuras de un valor: una, o dos si es `v128`.
+    pub(crate) fn val_bits(v: Val) -> (u64, Option<u64>) {
+        let lo = match v {
+            Val::I32(x) => x as u32 as u64,
+            Val::I64(x) => x as u64,
+            Val::F32(x) => x as u64,
+            Val::F64(x) => x,
+            Val::V128(x) => return (x as u64, Some((x >> 64) as u64)),
+            Val::FuncRef(r) | Val::ExternRef(r) | Val::ExnRef(r) => r.map_or(0, |x| x as u64 + 1),
+            Val::AnyRef(v) => v,
+        };
+        (lo, None)
     }
 
     /// Lee un valor de tipo `t` (canonico) desde ranuras.
