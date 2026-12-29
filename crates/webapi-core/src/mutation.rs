@@ -3,8 +3,13 @@
 //! Los registros de cada nodo viven en Rust; el observador queda vivo mientras
 //! lo este algun nodo observado (se guarda en una ranura privada del nodo) o
 //! mientras tenga registros pendientes (raiz temporal hasta la entrega).
+//!
+//! Un nodo de otra ventana del mismo runtime y origen (el documento de un marco) lo observa un
+//! auxiliar de aquella ventana, que pone lo suyo en la cola del observador (ranura "for" del
+//! auxiliar): un solo aviso, en orden, y `disconnect` y `takeRecords` valen para todo.
 
 use crate::bind::{Cls, Reg, array, dict_bool, dict_get, is_callable, list_from, need, to_str};
+use crate::blank::{Holder, holder};
 use crate::cx::{Cx, Res, UNDEF};
 use crate::obj::ObjData;
 use sillar_dom::{Atom, NodeId};
@@ -40,6 +45,8 @@ pub struct Registration {
 pub struct ObserverData {
     pub nodes: Vec<NodeId>,
     pub pending: usize,
+    /// Es el auxiliar en esta ventana de un observador de otra.
+    pub helper: bool,
 }
 
 #[derive(Default)]
@@ -237,6 +244,19 @@ fn observer_value(cx: &Cx, rt: &mut Runtime, obs: u64) -> Res<Option<Value>> {
 
 fn enqueue_record(cx: &Cx, rt: &mut Runtime, obs: u64, rec: Value) -> Res<()> {
     let Some(ov) = observer_value(cx, rt, obs)? else { return Ok(()) };
+    if matches!(cx.s.borrow().objs.get(obs), Some(ObjData::MutationObserver(o)) if o.helper) {
+        let real = cx.slot_get(rt, ov, "for")?;
+        let Holder::There(owner, _) = holder(cx, rt, real) else { return Ok(()) };
+        return match observer_data(&owner, rt, real) {
+            Some(obs) => enqueue(&owner, rt, obs, real, rec),
+            None => Ok(()),
+        };
+    }
+    enqueue(cx, rt, obs, ov, rec)
+}
+
+/// Pone `rec` en la cola del observador `ov`, de la ventana de `cx`.
+fn enqueue(cx: &Cx, rt: &mut Runtime, obs: u64, ov: Value, rec: Value) -> Res<()> {
     // `pending` es la longitud de la cola "q" (interna: el script no la ve hasta que se le entrega).
     let len = match cx.s.borrow_mut().objs.get_mut(obs) {
         Some(ObjData::MutationObserver(o)) if o.pending < MAX_PENDING_RECORDS => {
@@ -386,7 +406,12 @@ fn this_obs(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let obs = this_obs(cx, rt, call)?;
     need(cx, rt, call, 1, "observe")?;
-    let Some(target) = cx.node_of(rt, call.arg(0)) else {
+    let home = holder(cx, rt, call.arg(0));
+    let Some(target) = home.node_of(rt, call.arg(0)) else {
+        // De un documento que ya no esta: vale, y no habra nada de lo que avisar.
+        if cx.is_node_of_closed_window(rt, call.arg(0)) {
+            return UNDEF;
+        }
         return Err(cx.type_error(rt, "Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'."));
     };
     let opts = call.arg(1);
@@ -421,10 +446,32 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if o.character_data_old_value && !o.character_data {
         return Err(cx.type_error(rt, "The options object may only set 'characterDataOldValue' to true when 'characterData' is true or not present."));
     }
+    match home {
+        Holder::Here(cx) => watch(cx, rt, call.this, obs, target, o)?,
+        Holder::There(owner, realm) => {
+            let far = cx.slot_obj(rt, call.this, "far")?;
+            let key = format!("{realm:?}");
+            let mut helper = crate::bind::get(cx, rt, far, &key)?;
+            if !helper.is_object() {
+                let class = owner.c().get("MutationObserver");
+                helper = owner.new_obj(rt, class, ObjData::MutationObserver(Box::new(ObserverData { nodes: Vec::new(), pending: 0, helper: true })))?;
+                owner.slot_set(rt, helper, "for", call.this)?;
+                crate::bind::define(cx, rt, far, &key, helper)?;
+            }
+            if let Some(obs) = observer_data(&owner, rt, helper) {
+                watch(&owner, rt, helper, obs, target, o)?;
+            }
+        }
+    }
+    UNDEF
+}
+
+/// Registra en `target` al observador `ov`, los dos de la ventana de `cx`.
+fn watch(cx: &Cx, rt: &mut Runtime, ov: Value, obs: u64, target: NodeId, o: Options) -> Res<()> {
     // El nodo mantiene vivo al observador.
     let w = cx.wrap(rt, target)?;
     let m = cx.slot_obj(rt, w, "mo")?;
-    crate::bind::define(cx, rt, m, &obs.to_string(), call.this)?;
+    crate::bind::define(cx, rt, m, &obs.to_string(), ov)?;
     {
         let mut page = cx.page.borrow_mut();
         let list = page.mo.regs.entry(target).or_default();
@@ -443,11 +490,31 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     {
         od.nodes.push(target);
     }
-    UNDEF
+    Ok(())
 }
 
 fn disconnect(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let obs = this_obs(cx, rt, call)?;
+    let far = cx.slot_get(rt, call.this, "far")?;
+    if far.is_object() {
+        for key in rt.own_property_names(far).map_err(|e| cx.jerr(e))? {
+            let helper = rt.get_property(far, &key).map_err(|e| cx.jerr(e))?;
+            if let Holder::There(owner, _) = holder(cx, rt, helper)
+                && let Some(obs) = observer_data(&owner, rt, helper)
+            {
+                forget(&owner, rt, obs)?;
+            }
+        }
+        cx.slot_set(rt, call.this, "far", Value::UNDEFINED)?;
+    }
+    forget(cx, rt, obs)?;
+    let empty = array(rt, &[])?;
+    cx.slot_set(rt, call.this, "q", empty)?;
+    UNDEF
+}
+
+/// Quita los registros del observador `obs` de la ventana de `cx`, y lo que tuviera pendiente.
+fn forget(cx: &Cx, rt: &mut Runtime, obs: u64) -> Res<()> {
     let nodes = match cx.s.borrow_mut().objs.get_mut(obs) {
         Some(ObjData::MutationObserver(o)) => {
             o.pending = 0;
@@ -475,9 +542,7 @@ fn disconnect(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             }
         }
     }
-    let empty = array(rt, &[])?;
-    cx.slot_set(rt, call.this, "q", empty)?;
-    UNDEF
+    Ok(())
 }
 
 fn take_records(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -544,7 +609,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 return Err(cx.type_error(rt, "Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'."));
             }
             let c = cx.c().get("MutationObserver");
-            let v = cx.new_obj_for(rt, call, c, ObjData::MutationObserver(Box::new(ObserverData { nodes: Vec::new(), pending: 0 })))?;
+            let v = cx.new_obj_for(rt, call, c, ObjData::MutationObserver(Box::new(ObserverData { nodes: Vec::new(), pending: 0, helper: false })))?;
             cx.slot_set(rt, v, "cb", call.arg(0))?;
             let q = array(rt, &[])?;
             cx.slot_set(rt, v, "q", q)?;

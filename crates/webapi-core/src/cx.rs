@@ -701,6 +701,10 @@ impl Cx {
             _ => Some(d),
         }
     }
+    /// `v` es un nodo de una ventana cerrada.
+    pub(crate) fn is_node_of_closed_window(&self, rt: &Runtime, v: Value) -> bool {
+        rt.host_data(v).is_some_and(|(_, d)| unpack(d).0 == TAG_NODE) && rt.realm_of(v).is_some_and(|r| !rt.realm_is_alive(r))
+    }
     pub fn obj_data(&self, rt: &Runtime, v: Value) -> Option<u64> {
         let (_, d) = self.own_data(rt, v)?;
         (unpack(d).0 == TAG_OBJ).then_some(d)

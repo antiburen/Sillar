@@ -299,3 +299,44 @@ fn un_range_en_un_marco_que_se_quita_a_medias() {
         "#,
     );
 }
+
+#[test]
+fn un_observador_vigila_nodos_de_otro_documento() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        "window.f = document.createElement('iframe'); document.body.appendChild(f);
+         window.g = document.createElement('iframe'); document.body.appendChild(g); window.log = [];",
+    );
+    for pair in ["window, f.contentWindow", "f.contentWindow, window", "f.contentWindow, g.contentWindow"] {
+        let round = r#"
+            const [aqui, alli] = [PAREJA], d = aqui.document, e = window.e = alli.document;
+            const todo = {childList: true, subtree: true, attributes: true};
+            const mo = window.mo = new aqui.MutationObserver(function (r, o) { log.push(r.map(x => x.type[0] + x.target.nodeName).join() + (this === mo && o === mo)); });
+            // El documento entero y un nodo suyo; lo de aqui y lo de alli, en una sola cola y en orden.
+            mo.observe(e, todo); mo.observe(e.body, {childList: true}); mo.observe(d.body, todo);
+            const p = window.p = e.createElement('p');
+            e.body.append(p); d.body.title = 't'; p.id = 'x';
+            const r = mo.takeRecords();
+            eq(r.map(x => x.type + ' ' + x.target.nodeName).join(), 'childList BODY,attributes BODY,attributes P');
+            assert(r[0].addedNodes[0] === p && r[0].target === e.body && r[2].target === p, 'nodos');
+            eq(mo.takeRecords().length, 0);
+            // Lo que sale del arbol se sigue viendo hasta el aviso.
+            p.remove(); p.id = 'y'; d.body.title = '';
+        "#;
+        check(&mut w, &round.replace("PAREJA", pair));
+        check(&mut w, "eq(log.splice(0).join(' '), 'cBODY,aP,aBODYtrue'); p.id = 'z'; e.body.lang = 'es'; mo.disconnect(); e.body.lang = 'en';");
+        check(&mut w, "eq(log.length, 0); mo.observe(e, {attributes: true, subtree: true}); e.body.lang = 'fr';");
+        check(&mut w, "eq(log.splice(0).join(), 'aBODYtrue'); mo.disconnect();");
+    }
+    // Con su marco fuera, ni avisa ni molesta.
+    check(
+        &mut w,
+        "const d = f.contentDocument, mo = new MutationObserver(() => log.push('no')); mo.observe(d, {attributes: true, subtree: true});
+         f.remove(); d.body.lang = 'it'; mo.disconnect(); throws(() => mo.observe({}, {childList: true}), 'TypeError');",
+    );
+    // Los de otro origen no se pueden observar.
+    check(&mut w, "eq(log.length, 0); window.h = document.createElement('iframe'); document.body.prepend(h); h.contentDocument.body;");
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(&mut w, "throws(() => new MutationObserver(() => {}).observe(ajeno, {childList: true}), 'TypeError');");
+}
