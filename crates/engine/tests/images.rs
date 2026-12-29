@@ -457,3 +457,30 @@ fn an_svg_with_only_a_ratio_gives_no_width_to_what_fits_its_content() {
     t.settle();
     assert_eq!(t.js(&format!("more.map({measure}).join(' ')")), "100x50 0x0 0x0 0x0 300x150 300x150");
 }
+
+/// Las imagenes de `content: url()` y de las vinetas ocupan su sitio y se pintan al llegar, tambien las que
+/// ya estaban y las que solo tienen proporcion, que toman el ancho de su caja.
+#[test]
+fn generated_images_take_their_place_and_are_painted() {
+    let mut t = Test::scripted();
+    t.resource(&format!("{BASE}a.png"), "image/png", png(20, 10, [200, 0, 0, 255]));
+    t.resource(
+        &format!("{BASE}p.svg"),
+        "image/svg+xml",
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><rect width='4' height='2' fill='green'/></svg>",
+    );
+    t.load(
+        "<!DOCTYPE html><style>span { display: block; width: 60px; line-height: 0; font-size: 0 } #a::after, .b::before { content: url(a.png) }
+         #p::after { content: url(p.svg) } li { list-style: inside url(a.png); font-size: 0; line-height: 0 }</style>
+         <span id=a></span><span id=p></span><ul><li id=l></ul><span id=c></span>",
+    );
+    t.settle();
+    let heights = "['a', 'p', 'l', 'c'].map(i => document.getElementById(i).offsetHeight).join()";
+    assert_eq!(t.js(heights), "10,30,10,0");
+    assert_eq!(images(&t.paint()), 3);
+    // Una que ya estaba.
+    t.js("c.className = 'b'");
+    t.settle();
+    assert_eq!(t.js(heights), "10,30,10,10");
+    assert_eq!(images(&t.paint()), 4);
+}

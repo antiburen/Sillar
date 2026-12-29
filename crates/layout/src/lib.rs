@@ -329,14 +329,20 @@ impl Layout {
         self.tree.mark(doc, node);
     }
 
-    /// Llego (o fallo) una imagen. `true` si hay que volver a colocar: alguna forma sale de una.
-    pub fn images_changed(&mut self) -> bool {
+    /// Llego (o fallo) una imagen. `true` si hay que volver a colocar: alguna forma sale de una, o la
+    /// esperaba un `content` o una vineta.
+    pub fn images_changed(&mut self, doc: &Document, repl: &dyn ReplacedContent) -> bool {
+        let arrived: Vec<_> = self.tree.awaited_images.extract_if(|(_, u)| repl.image_size(u).is_some()).map(|(n, _)| n).collect();
+        for &n in arrived.iter().filter(|&&n| doc.get(n).is_some()) {
+            self.tree.mark(doc, n);
+            self.stale = true;
+        }
         if self.tree.image_shapes {
             self.tree.shapes.clear();
             self.tree.clear_caches();
             self.stale = true;
         }
-        self.tree.image_shapes
+        self.tree.image_shapes || !arrived.is_empty()
     }
 
     /// Se insertaron, quitaron o movieron hijos de `parent`.

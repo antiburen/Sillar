@@ -261,6 +261,8 @@ pub(crate) struct Tree {
     pub borders: HashMap<u32, Sides>,
     /// Alguna forma de `shape-outside` salio de una imagen: hay que volver a colocar si cambia.
     pub image_shapes: bool,
+    /// Elementos con una imagen de `content` o `list-style-image` que aun no ha llegado.
+    pub awaited_images: HashSet<(NodeId, UrlRef)>,
     /// Los tramos que tienen vivos las formas de los flotados.
     pub shape_edges: crate::float_shape::LiveEdges,
     /// La forma de cada flotado que tiene una, con lo que la decidio.
@@ -400,6 +402,7 @@ impl Tree {
             wrapped: HashMap::new(),
             borders: HashMap::new(),
             image_shapes: false,
+            awaited_images: HashSet::new(),
             shape_edges: Default::default(),
             shapes: HashMap::new(),
             physical: HashMap::new(),
@@ -1359,8 +1362,21 @@ impl Tree {
         b
     }
 
-    fn image_box(&mut self, node: NodeId, st: &ComputedStyle, n: NaturalSize) -> u32 {
-        let mut x = self.new_box(Some(node), Part::Anonymous, Kind::Replaced, Rc::new(anonymous(st)));
+    /// Tamano de la imagen `u` de `content` o `list-style-image` de `node`. Si aun no ha llegado, el
+    /// elemento se rehace cuando llegue.
+    fn generated_image(&mut self, src: Source, node: NodeId, u: &UrlRef) -> Option<NaturalSize> {
+        let size = src.repl.image_size(u);
+        if size.is_none() {
+            self.awaited_images.insert((node, u.clone()));
+        }
+        size
+    }
+
+    /// La caja de la imagen `u`; su estilo dice cual es, para pintarla.
+    fn image_box(&mut self, node: NodeId, st: &ComputedStyle, u: &UrlRef, n: NaturalSize) -> u32 {
+        let mut style = anonymous(st);
+        Rc::make_mut(&mut style.misc).content = Content::Items([ContentItem::Image(Image::Url(u.clone()))].into());
+        let mut x = self.new_box(Some(node), Part::Anonymous, Kind::Replaced, Rc::new(style));
         x.flags = INLINE_LEVEL | BFC;
         let b = self.alloc(x);
         self.natural.insert(b, n);
@@ -1387,8 +1403,8 @@ impl Tree {
                 ContentItem::Text(t) => t.clone(),
                 ContentItem::Attr(a, fallback) => src.doc.attr(node, a).map_or_else(|| fallback.clone(), Into::into),
                 ContentItem::Image(Image::Url(u)) => {
-                    let n = src.repl.image_size(u).unwrap_or(NaturalSize::fixed(0.0, 0.0)).zoomed(st.zoom_factor());
-                    kids.push(self.image_box(node, st, n));
+                    let n = self.generated_image(src, node, u).unwrap_or(NaturalSize::fixed(0.0, 0.0)).zoomed(st.zoom_factor());
+                    kids.push(self.image_box(node, st, u, n));
                     continue;
                 }
                 ContentItem::Image(_) | ContentItem::Alt(_) => continue,
@@ -1414,7 +1430,7 @@ impl Tree {
     fn marker_box(&mut self, src: Source, node: NodeId, item: &ComputedStyle, st: Rc<ComputedStyle>) -> Option<u32> {
         let inh = &item.inherited;
         let image = match &inh.list_style_image {
-            Image::Url(u) => src.repl.image_size(u).map(|n| n.zoomed(st.zoom_factor())),
+            Image::Url(u) => self.generated_image(src, node, u).map(|n| (u, n.zoomed(st.zoom_factor()))),
             _ => None,
         };
         let generated = matches!(st.misc.content, Content::Items(_));
@@ -1441,8 +1457,8 @@ impl Tree {
             Vec::new()
         } else if generated {
             self.content_boxes(src, node, &st)
-        } else if let Some(n) = image {
-            vec![self.image_box(node, &st, n)]
+        } else if let Some((u, n)) = image {
+            vec![self.image_box(node, &st, u, n)]
         } else {
             let k = self.pending_text(node, st);
             self.generated.add_marker(node, k, inh.list_style_type.clone());

@@ -1230,9 +1230,9 @@ impl View {
     }
 
     /// Llego una imagen que puede ser un fondo.
-    pub fn layout_images_changed(&mut self) {
+    pub fn layout_images_changed(&mut self, doc: &Document) {
         self.canvas.stale = true;
-        self.relayout |= self.layout.images_changed();
+        self.relayout |= self.layout.images_changed(doc, &*self.shared);
     }
 
     /// Cambiaron las hojas de estilo.

@@ -409,7 +409,7 @@ impl Doc {
             self.picture_done(n, status == Some(Status::Ready));
         }
         // Tambien puede ser un fondo, una vineta o contenido generado.
-        self.view.layout_images_changed();
+        self.view.layout_images_changed(self.dom.doc());
     }
 
     /// Libera las imagenes que ya no se usan: tras una recoleccion de basura, tras quitar nodos

@@ -40,7 +40,7 @@ Layout:: fn hit_island(&self, node: NodeId, x: f32, y: f32, within: &dyn Fn(&Pai
 Layout:: fn hit_test(&self, x: f32, y: f32) -> Option<Hit>
 Layout:: fn hit_test_where(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit>
 Layout:: fn hit_test_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Option<Hit>
-Layout:: fn images_changed(&mut self) -> bool
+Layout:: fn images_changed(&mut self, doc: &Document, repl: &dyn ReplacedContent) -> bool
 Layout:: fn in_island_space(&self, node: NodeId, r: Rect) -> Option<Rect>
 Layout:: fn in_item_space(&self, i: &PaintItem, r: Rect) -> Option<Rect>
 Layout:: fn intersection_root_rect(&self, node: NodeId) -> Option<Rect>

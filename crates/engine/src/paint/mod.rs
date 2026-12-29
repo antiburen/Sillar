@@ -749,7 +749,7 @@ impl<'a> Painter<'a> {
         let Some((n, part)) = self.v.layout.paint_source(i) else { return };
         let shared = self.v.shared.clone();
         if part != Part::Element {
-            // Imagen generada: `content: url()` o `list-style-image`.
+            // Imagen generada: `content: url()` o `list-style-image` (su caja dice cual en `content`).
             let url = match &st.misc.content {
                 Content::Items(items) => items.iter().find_map(|c| match c {
                     ContentItem::Image(Image::Url(u)) => Some(u.clone()),
@@ -757,7 +757,6 @@ impl<'a> Painter<'a> {
                 }),
                 _ => None,
             };
-            let url = url.or_else(|| st.inherited.list_style_image.url().cloned());
             if let Some((key, _)) = url.and_then(|u| self.style_image(&u)) {
                 let r = self.snap(i.rect);
                 if let Some(b) = self.bitmap(&key, r.w, r.h) {
