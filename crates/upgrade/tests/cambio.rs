@@ -73,7 +73,16 @@ mod windows {
             ("reiniciar_pone_la_nueva_y_si_no_puede_vuelve_a_abrir", keeper_relaunches),
             ("bien_al_minuto_o_al_cerrar_con_la_ventana_pintada", keeper_confirms),
         ];
-        let filter: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
+        let mut filter: Vec<String> = Vec::new();
+        let mut args = std::env::args().skip(1);
+        while let Some(a) = args.next() {
+            // Su valor va aparte y no es un filtro (`--format terse`).
+            if ["--format", "--test-threads", "--color"].contains(&a.as_str()) {
+                args.next();
+            } else if !a.starts_with('-') {
+                filter.push(a);
+            }
+        }
         let chosen: Vec<_> = tests.iter().filter(|t| filter.is_empty() || filter.iter().any(|f| t.0.contains(f.as_str()))).collect();
         if std::env::args().any(|a| a == "--list") {
             chosen.iter().for_each(|t| println!("{}: test", t.0));

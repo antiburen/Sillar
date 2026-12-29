@@ -354,7 +354,7 @@ mod pruebas {
             let guion = texto_de(&format!("packaging/linux/debian/{guion}"));
             assert!(guion.contains(&format!("MARCA='{marca}'\n")), "{guion}");
         }
-        assert!(texto_de("crates/sys/src/display/window.rs").contains("const APP_ID: &str = \"sillar\";"));
+        assert!(texto_de("crates/desktop/src/window/linux.rs").contains("const APP_ID: &str = \"sillar\";"));
         let escritorio = texto_de("packaging/linux/sillar.desktop");
         for linea in ["StartupWMClass=sillar", "Exec=sillar --single-argument %U", "MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;"] {
             assert!(escritorio.lines().any(|l| l == linea), "{linea}");

@@ -243,8 +243,9 @@ mod tests {
         let posix = std::path::Path::new("/").is_absolute();
         assert_eq!(p, PathBuf::from(if posix { "/C:/dir/a b.txt" } else { "C:\\dir\\a b.txt" }));
         assert!(file_path(&Url::parse("file://server/share/x").unwrap()).is_err());
-        // En Unix un `/` escrito como `%2F` no llega al disco.
-        assert_eq!(file_path(&Url::parse("file:////%2F%2Flocalhost%2Fc$%2Fa.html").unwrap()).is_err(), posix);
+        // Ni una carpeta de red con las barras escritas como `%2F`: en Windows no hay unidad, y en Unix
+        // una barra asi no llega al disco.
+        assert!(file_path(&Url::parse("file:////%2F%2Flocalhost%2Fc$%2Fa.html").unwrap()).is_err());
         assert_eq!(mime_for_path(&p), "text/plain");
         assert_eq!(mime_for_path(std::path::Path::new("C:\\x\\foto.AVIF")), "image/avif");
     }
