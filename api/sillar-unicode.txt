@@ -1,8 +1,13 @@
 # Interfaz publica de sillar-unicode (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+emoji: StringProperty.ranges: Vec<(u32, u32)>
+emoji: StringProperty.strings: Vec<Vec<u32>>
+emoji: fn string_property(name: &str) -> Option<StringProperty>
+emoji: struct StringProperty
 unicode: const CATS: [(&str, &str); 30]
 unicode: fn is_id_continue(c: u32) -> bool
 unicode: fn is_id_start(c: u32) -> bool
 unicode: fn is_letter(c: u32) -> bool
 unicode: fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) -> Vec<u32>
 unicode: fn property(name: &str, value: Option<&str>) -> Option<Vec<(u32, u32)>>
+use emoji::*
 use unicode::*

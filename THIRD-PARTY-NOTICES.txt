@@ -37,7 +37,7 @@ Part 1. Data in sillar.exe
 1.2 Unicode Character Database, IDNA mapping table and CLDR
     Files:    crates/text/src/unicode/tables.rs, crates/js-base/src/unicode_data.rs,
               crates/url/src/idna/tables.rs, crates/intl/data/intl.bin,
-              crates/intl/data/locale_info.txt
+              crates/intl/data/locale_info.txt, crates/unicode/src/emoji_data.rs
     Origin:   https://www.unicode.org/ (UCD, UTS #46) and https://cldr.unicode.org/
     Copyright (c) 1991-2026 Unicode, Inc.
     License:  Unicode License V3 (Part 4, B). The Rust standard library also carries Unicode tables

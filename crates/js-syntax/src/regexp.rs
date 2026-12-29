@@ -1,6 +1,7 @@
 //! Motor de expresiones regulares propio: compila a un programa y lo ejecuta
 //! por backtracking con pila explicita y presupuesto de pasos.
 
+use crate::regexp_strings::{Class, MAX_STRING_UNITS, Strings, Trie, Value, changed_by_fold, fold_set};
 use crate::strings::View;
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +32,8 @@ enum Node {
     Char(u32),
     Any,
     Class(u32, bool),
+    /// Clase `v` con cadenas: su numero en `classes`.
+    Strings(u32),
     Seq(Vec<Node>),
     Alt(Vec<Node>),
     Group(Box<Node>, Option<u32>),
@@ -53,6 +56,8 @@ enum I {
     /// (hacia atras, `s`)
     Any(bool, bool),
     Class(u32, bool, bool),
+    /// La coincidencia mas larga de `tries`, y las demas si hay que volver: (arbol, `i`).
+    Strings(u32, bool),
     /// `^` y `$`, con `m`.
     Start(bool),
     End(bool),
@@ -117,6 +122,7 @@ pub struct Regex {
     prog: Vec<I>,
     dets: Vec<Det>,
     sets: Vec<Set>,
+    tries: Vec<Trie>,
     pub ncaps: u32,
     pub names: Vec<(Vec<u16>, u32)>,
     pub flags: Flags,
@@ -260,6 +266,10 @@ fn deterministic<'n>(body: &'n Node, fl: Flags, sets: &[Set]) -> Option<Vec<Vec<
 fn starts(n: &Node, fl: Flags, sets: &[Bits], out: &mut Bits) -> bool {
     match n {
         Node::Empty | Node::Start | Node::End | Node::WordB(_) | Node::Look(..) => true,
+        Node::Strings(_) => {
+            out.join(Bits::ALL);
+            true
+        }
         &Node::Char(c) => {
             out.join(Bits::of(|x| x == c || fl.icase && canon(x, fl.unicode) == canon(c, fl.unicode)));
             false
@@ -350,6 +360,9 @@ struct P<'a> {
     /// Nombres de grupo que ya pueden participar junto a lo que se lee.
     seen: HashSet<Vec<u16>>,
     sets: Vec<Set>,
+    /// Las clases con cadenas y lo que llevan gastado de [`MAX_STRING_UNITS`].
+    classes: Vec<Class>,
+    string_units: usize,
     depth: u32,
 }
 
@@ -439,7 +452,7 @@ fn upper(c: u32) -> u32 {
 fn lower(c: u32) -> u32 {
     char::from_u32(c).map_or(c, |ch| single(ch.to_lowercase(), c))
 }
-fn canon(c: u32, unicode: bool) -> u32 {
+pub(crate) fn canon(c: u32, unicode: bool) -> u32 {
     if c < 128 {
         return if unicode { (c as u8).to_ascii_lowercase() as u32 } else { (c as u8).to_ascii_uppercase() as u32 };
     }
@@ -623,8 +636,13 @@ impl P<'_> {
             }
             91 => {
                 self.i += 1;
-                let (set, neg) = if self.v { self.class_v()? } else { self.class()? };
-                Node::Class(self.add_set(set), neg)
+                if self.v {
+                    let (v, neg) = self.class_v()?;
+                    self.class_node(v, neg)
+                } else {
+                    let (set, neg) = self.class()?;
+                    Node::Class(self.add_set(set), neg)
+                }
             }
             42 | 43 | 63 => return e("Nothing to repeat"),
             123 => {
@@ -936,12 +954,14 @@ impl P<'_> {
                 let Some(s) = crate::unicode::property(name, value) else {
                     return e("Invalid property name");
                 };
-                return Ok(Some(if c == 80 { complement(&norm(s)) } else { s }));
+                let s = self.leaf(s);
+                return Ok(Some(if c == 80 { self.negate(s) } else { s }));
             }
             _ => return Ok(None),
         };
         self.i += 1;
-        Ok(Some(if c < 97 { complement(&set) } else { set }))
+        let set = self.leaf(set);
+        Ok(Some(if c < 97 { self.negate(set) } else { set }))
     }
 
     fn atom_escape(&mut self) -> R<Node> {
@@ -967,6 +987,9 @@ impl P<'_> {
                 return e("Invalid named reference");
             }
             return Ok(Node::NamedRef(self.group_name()?));
+        }
+        if let Some(v) = self.string_property()? {
+            return Ok(self.class_node(v, false));
         }
         if let Some(s) = self.class_escape()? {
             return Ok(Node::Class(self.add_set(s), false));
@@ -1035,69 +1058,155 @@ impl P<'_> {
         Ok((norm(set), neg))
     }
 
-    fn operand_v(&mut self) -> R<Set> {
+    /// `MaybeSimpleCaseFolding`: en `v` sin distinguir mayusculas los conjuntos solo llevan la
+    /// forma plegada, para que las operaciones entre ellos comparen como se casa.
+    fn leaf(&self, set: Set) -> Set {
+        if self.v && self.icase { fold_set(norm(set)) } else { set }
+    }
+
+    /// `CharacterComplement`: con lo anterior, el universo tampoco tiene lo que se pliega a otro.
+    fn negate(&self, mut set: Set) -> Set {
+        if self.v && self.icase {
+            set.extend_from_slice(changed_by_fold());
+        }
+        complement(&norm(set))
+    }
+
+    fn class_node(&mut self, v: Value, neg: bool) -> Node {
+        let set = self.add_set(v.set);
+        if v.strings.is_empty() {
+            return Node::Class(set, neg);
+        }
+        self.classes.push(Class { set, strings: v.strings });
+        Node::Strings(self.classes.len() as u32 - 1)
+    }
+
+    /// Una cadena de una propiedad o de `\q{...}`: la de un caracter va al conjunto. Con `i` se
+    /// guarda ya sin mayusculas, para que la union y la resta comparen como se casa.
+    fn add_string(&mut self, v: &mut Value, mut s: Vec<u32>) -> R<()> {
+        self.spend(s.len() + 1)?;
+        if self.icase {
+            s.iter_mut().for_each(|c| *c = canon(*c, self.u));
+        }
+        if let [c] = s[..] {
+            v.set.push((c, c));
+            return Ok(());
+        }
+        v.strings.insert(s);
+        v.may = true;
+        Ok(())
+    }
+
+    fn spend(&mut self, units: usize) -> R<()> {
+        self.string_units = self.string_units.saturating_add(units);
+        if self.string_units > MAX_STRING_UNITS { e("Regular expression too large") } else { Ok(()) }
+    }
+
+    /// Tras una `\`, `p{...}` de una propiedad de cadenas, que solo vale en modo `v` y sin negar.
+    /// Si es otra cosa no consume nada.
+    fn string_property(&mut self) -> R<Option<Value>> {
+        let c = self.unit(0);
+        if !self.v || (c != 112 && c != 80) || self.unit(1) != 123 {
+            return Ok(None);
+        }
+        let rest = &self.s[self.i + 2..];
+        // El nombre mas largo tiene 27 letras.
+        let Some(len) = rest.iter().take(32).position(|&c| c == 125) else { return Ok(None) };
+        let Some(p) = sillar_unicode::string_property(&String::from_utf16_lossy(&rest[..len])) else { return Ok(None) };
+        if c == 80 {
+            return e("Invalid property name");
+        }
+        self.i += len + 3;
+        self.spend(p.ranges.len())?;
+        let mut v = Value { set: self.leaf(p.ranges), strings: Strings::new(), may: true };
+        for s in p.strings {
+            self.add_string(&mut v, s)?;
+        }
+        Ok(Some(v))
+    }
+
+    /// `\q{a|bc|}`, tras la `q`.
+    fn class_strings(&mut self) -> R<Value> {
+        if !self.eat(b'{') {
+            return e("Invalid escape");
+        }
+        let mut v = Value::default();
+        let mut s = Vec::new();
+        loop {
+            match self.unit(0) {
+                u32::MAX => return e("Invalid escape"),
+                end @ (124 | 125) => {
+                    self.i += 1;
+                    let done = std::mem::take(&mut s);
+                    v.may |= done.is_empty();
+                    self.add_string(&mut v, done)?;
+                    if end == 125 {
+                        return Ok(v);
+                    }
+                }
+                c0 => {
+                    let c1 = self.unit(1);
+                    if reserved_v(c0, c1) {
+                        return e("Invalid character in character class");
+                    }
+                    match self.class_atom()? {
+                        ClassAtom::Char(c) => s.push(c),
+                        ClassAtom::Set(_) => return e("Invalid escape"),
+                    }
+                }
+            }
+        }
+    }
+
+    fn operand_v(&mut self) -> R<Value> {
+        let plain = |set| Value { set, ..Value::default() };
         if self.eat(b'[') {
             self.enter()?;
-            let (s, neg) = self.class_v()?;
+            let (mut v, neg) = self.class_v()?;
             self.depth -= 1;
-            return Ok(if neg { complement(&s) } else { s });
+            if neg {
+                v = plain(self.negate(v.set));
+            }
+            return Ok(v);
         }
-        if self.unit(0) == 92 && self.unit(1) == 113 {
-            self.i += 2;
-            if !self.eat(b'{') {
-                return e("Invalid escape");
+        if self.unit(0) == 92 {
+            if self.unit(1) == 113 {
+                self.i += 2;
+                return self.class_strings();
             }
-            let mut set = Set::new();
-            loop {
-                let mut n = 0;
-                let mut last = 0;
-                while !matches!(self.unit(0), 124 | 125) {
-                    last = match self.class_atom()? {
-                        ClassAtom::Char(c) => c,
-                        ClassAtom::Set(_) => return e("Invalid escape"),
-                    };
-                    n += 1;
-                }
-                if n > 1 {
-                    return e("Multi-character class strings are not supported");
-                }
-                if n == 1 {
-                    set.push((last, last));
-                }
-                if self.eat(b'}') {
-                    break;
-                }
-                self.i += 1;
+            self.i += 1;
+            if let Some(v) = self.string_property()? {
+                return Ok(v);
             }
-            return Ok(set);
+            self.i -= 1;
         }
         let (c0, c1) = (self.unit(0), self.unit(1));
-        let in_set = |c: u32, set: &[u8]| c < 128 && set.contains(&(c as u8));
-        if in_set(c0, b"()[]{}/-|") || (c0 == c1 && in_set(c0, b"&!#$%*+,.:;<=>?@^`~")) {
+        if reserved_v(c0, c1) {
             return e("Invalid character in character class");
         }
         let a = self.class_atom()?;
         let ClassAtom::Char(x) = a else {
             let ClassAtom::Set(s) = a else { return e("Invalid character class") };
-            return Ok(s);
+            return Ok(plain(s));
         };
         if self.unit(0) == 45 && self.unit(1) != 45 {
             self.i += 1;
-            if in_set(self.unit(0), b"()[]{}/-|") {
+            if self.unit(0) < 128 && b"()[]{}/-|".contains(&(self.unit(0) as u8)) {
                 return e("Invalid character class");
             }
             let ClassAtom::Char(y) = self.class_atom()? else { return e("Invalid character class") };
             if x > y {
                 return e("Range out of order in character class");
             }
-            return Ok(vec![(x, y)]);
+            return Ok(plain(self.leaf(vec![(x, y)])));
         }
-        Ok(vec![(x, x)])
+        Ok(plain(self.leaf(vec![(x, x)])))
     }
 
-    fn class_v(&mut self) -> R<(Set, bool)> {
+    /// El contenido de una clase `v` hasta su `]`, y si empieza por `^`.
+    fn class_v(&mut self) -> R<(Value, bool)> {
         let neg = self.eat(b'^');
-        let mut set = Set::new();
+        let mut v = Value::default();
         let mut op = 0u32;
         let mut first = true;
         loop {
@@ -1114,26 +1223,49 @@ impl P<'_> {
                 }
                 op = two.0;
                 self.i += 2;
-                let r = norm(self.operand_v()?);
-                set = norm(set);
-                set = if op == 45 { intersect(&set, &complement(&r)) } else { intersect(&set, &r) };
+                let r = self.operand_v()?;
+                let right = norm(r.set);
+                let left = norm(v.set);
+                if op == 45 {
+                    v.set = intersect(&left, &complement(&right));
+                    r.strings.iter().for_each(|s| _ = v.strings.remove(s));
+                } else {
+                    v.set = intersect(&left, &right);
+                    v.strings.retain(|s| r.strings.contains(s));
+                    v.may &= r.may;
+                }
                 continue;
             }
             if op != 0 {
                 return e("Invalid set operation in character class");
             }
-            let r = self.operand_v()?;
-            set.extend(r);
+            let mut r = self.operand_v()?;
+            v.set.append(&mut r.set);
+            v.strings.append(&mut r.strings);
+            v.may |= r.may;
             first = false;
         }
-        Ok((norm(set), neg))
+        v.set = norm(v.set);
+        if neg && v.may {
+            return e("Negated character class may contain strings");
+        }
+        Ok((v, neg))
     }
+}
+
+/// Lo que en una clase `v` no puede ir sin escapar: la puntuacion de la sintaxis y los pares
+/// reservados.
+fn reserved_v(c0: u32, c1: u32) -> bool {
+    let is = |c: u32, set: &[u8]| c < 128 && set.contains(&(c as u8));
+    is(c0, b"()[]{}/-|") || (c0 == c1 && is(c0, b"&!#$%*+,.:;<=>?@^`~"))
 }
 
 struct C<'a> {
     prog: Vec<I>,
     dets: Vec<Det>,
     sets: &'a [Set],
+    classes: &'a [Class],
+    tries: Vec<Trie>,
     nregs: u32,
     flags: Flags,
     /// Grupos de cada nombre.
@@ -1160,6 +1292,15 @@ impl C<'_> {
             &Node::Class(s, neg) => {
                 self.folds[s as usize] = self.flags.icase;
                 self.prog.push(I::Class(s, neg, back));
+            }
+            &Node::Strings(id) => {
+                let class = &self.classes[id as usize];
+                let t = self.tries.iter().position(|t| t.class == id && t.back == back).unwrap_or_else(|| {
+                    self.tries.push(Trie::new(id, class, back));
+                    self.tries.len() - 1
+                });
+                self.folds[class.set as usize] = self.flags.icase;
+                self.prog.push(I::Strings(t as u32, self.flags.icase));
             }
             &Node::Modify(add, remove, ref b) => {
                 let outer = self.flags;
@@ -1362,7 +1503,8 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
         i += 1;
     }
     let (names, seen, sets) = (Vec::new(), HashSet::new(), Vec::new());
-    let mut p = P { s: pattern, i: 0, u: fl.unicode, v, icase: fl.icase, named, ngroups, caps: 0, names, seen, sets, depth: 0 };
+    let mut p =
+        P { s: pattern, i: 0, u: fl.unicode, v, icase: fl.icase, named, ngroups, caps: 0, names, seen, sets, classes: Vec::new(), string_units: 0, depth: 0 };
     let mut root = p.disjunction()?;
     if p.i < pattern.len() {
         return e("Unmatched ')'");
@@ -1373,11 +1515,12 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
     }
     merge_classes(&mut root, fl, &mut p.sets);
     let folds = vec![false; p.sets.len()];
-    let mut c = C { prog: vec![I::Save(0)], dets: Vec::new(), sets: &p.sets, nregs: 0, flags: fl, names: groups, folds };
+    let mut c =
+        C { prog: vec![I::Save(0)], dets: Vec::new(), sets: &p.sets, classes: &p.classes, tries: Vec::new(), nregs: 0, flags: fl, names: groups, folds };
     c.emit(&root, false)?;
     c.prog.push(I::Save(1));
     c.prog.push(I::Match);
-    let (prog, dets, nregs, folds) = (c.prog, c.dets, c.nregs, c.folds);
+    let (prog, dets, tries, nregs, folds) = (c.prog, c.dets, c.tries, c.nregs, c.folds);
     for (s, &icase) in p.sets.iter_mut().zip(&folds) {
         if icase {
             close_odd_folds(s, fl.unicode);
@@ -1393,7 +1536,7 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
             _ => false,
         };
     let lead = lead(&prog);
-    Ok(Regex { prog, dets, sets: p.sets, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, lead, bits, folds })
+    Ok(Regex { prog, dets, sets: p.sets, tries, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, lead, bits, folds })
 }
 
 /// El caracter de la repeticion con la que empieza `prog`, tras abrir grupos, si es voraz, sin
@@ -1563,6 +1706,13 @@ impl M<'_, '_> {
                         true
                     }
                     _ => false,
+                },
+                I::Strings(t, icase) => match self.strings(pc, t, pos, icase) {
+                    Some(end) => {
+                        pos = end;
+                        true
+                    }
+                    None => false,
                 },
                 I::Start(m) => pos == 0 || (m && self.s.at(pos - 1).is_some_and(|c| is_nl(c as u32))),
                 I::End(m) => pos == self.s.len() || (m && self.s.at(pos).is_some_and(|c| is_nl(c as u32))),
@@ -1819,6 +1969,37 @@ impl M<'_, '_> {
 }
 
 impl M<'_, '_> {
+    /// Las coincidencias de la clase con cadenas `t` en `pos`: devuelve donde acaba la mas larga y
+    /// apila las demas para seguir en `pc + 1`, de la mas corta (la vacia) a la segunda.
+    fn strings(&mut self, pc: u32, t: u32, pos: usize, icase: bool) -> Option<usize> {
+        let re = self.re;
+        let t = &re.tries[t as usize];
+        let mut longest = t.empty.then_some(pos);
+        let (mut node, mut at) = (0, pos);
+        let mut read = 0;
+        while let Some((c, next)) = self.read(at, t.back) {
+            if read == 0 && self.in_class(t.set, c) {
+                self.push_end(pc, &mut longest, next);
+            }
+            let c = if icase { canon(c, re.flags.unicode) } else { c };
+            let Some(child) = t.step(node, c) else { break };
+            (node, at) = (child, next);
+            read += 1;
+            // Las del arbol miden dos o mas: la de un caracter ya la ha visto el conjunto.
+            if t.ends(node) {
+                self.push_end(pc, &mut longest, at);
+            }
+        }
+        self.steps += read;
+        longest
+    }
+
+    fn push_end(&mut self, pc: u32, longest: &mut Option<usize>, end: usize) {
+        if let Some(shorter) = longest.replace(end) {
+            self.stack.push(Bt::Branch(pc + 1, pack(shorter)));
+        }
+    }
+
     /// Apunta las iteraciones de `stride` unidades que van de `from` a `to`, de las que se pueden
     /// ceder las que no bajen de `floor`. `before` mide la iteracion que acaba en `from`.
     fn push_strides(&mut self, pc: u32, floor: Option<usize>, from: usize, to: usize, stride: usize, before: usize) {
@@ -1848,7 +2029,8 @@ impl Regex {
     /// Bytes ocupados por el programa.
     pub fn bytes(&self) -> usize {
         let dets = self.dets.iter().flat_map(|d| &d.alts).map(|a| a.len() * std::mem::size_of::<I>() + 24).sum::<usize>();
-        self.prog.len() * std::mem::size_of::<I>() + dets + self.sets.iter().map(|s| s.len() * 8 + 56).sum::<usize>() + 128
+        let tries: usize = self.tries.iter().map(Trie::bytes).sum();
+        self.prog.len() * std::mem::size_of::<I>() + dets + tries + self.sets.iter().map(|s| s.len() * 8 + 56).sum::<usize>() + 128
     }
     /// Busca desde `start`; con `sticky` solo prueba en esa posicion. Si hay
     /// coincidencia deja las capturas en `sc.caps`. A `stop` se le pregunta cada poco si hay que

@@ -7,9 +7,11 @@ use crate::regexp::{NONE, Regex};
 use crate::runtime::clip_name;
 use std::rc::Rc;
 
-/// Cache de expresiones compiladas: entradas y bytes maximos por entrada (4 MiB en total).
+/// Cache de expresiones compiladas: entradas y bytes maximos por entrada (4 MiB sin las grandes).
 const REGEX_CACHE: usize = 256;
 const REGEX_CACHE_ITEM: usize = 16 << 10;
+/// Las de `RGI_Emoji` pasan de eso: caben hasta esto cada una, y ocho veces esto entre todas.
+const REGEX_CACHE_BIG: usize = 512 << 10;
 
 /// El `pattern` de un campo de formulario: si `value` entero casa, con la bandera `v`. Un
 /// patron que no compila lo admite todo (Chrome). La busqueda tiene el mismo tope de pasos que
@@ -79,8 +81,10 @@ impl Runtime {
             Ok(r) => {
                 self.charge(r.bytes())?;
                 let r = Rc::new(r);
-                if key.0.len() + r.bytes() < REGEX_CACHE_ITEM {
-                    if self.regex_cache.len() >= REGEX_CACHE {
+                let size = key.0.len() + r.bytes();
+                if size < REGEX_CACHE_BIG {
+                    let full = || self.regex_cache.values().map(|r| r.bytes()).sum::<usize>() >= 8 * REGEX_CACHE_BIG;
+                    if self.regex_cache.len() >= REGEX_CACHE || size >= REGEX_CACHE_ITEM && full() {
                         self.regex_cache.clear();
                     }
                     self.regex_cache.insert(key, r.clone());
