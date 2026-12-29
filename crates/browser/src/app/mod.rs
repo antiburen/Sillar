@@ -541,7 +541,13 @@ impl App {
                 return;
             }
             WindowEvent::RedrawRequested => {
-                self.paint(w);
+                // Sin ventana nadie mira lo pintado (la captura es de la pagina): se pinta cuando la
+                // entrada lo necesita para saber que hay en cada sitio. En Windows una oculta ni lo pide.
+                if self.s.headless {
+                    self.windows[w].skip_frame();
+                } else {
+                    self.paint(w);
+                }
                 return;
             }
             WindowEvent::ScaleChanged { dpi } => {
@@ -816,20 +822,26 @@ impl App {
     }
 
     fn shutdown(&mut self) {
-        self.reread_profile(true);
-        self.save();
+        // Sin ventana el perfil es temporal y se borra ahora: escribirlo seria trabajo tirado.
+        let kept = !self.s.headless;
+        if kept {
+            self.reread_profile(true);
+            self.save();
+        }
         if let Some(m) = self.restoring.take() {
             let _ = std::fs::remove_file(m);
         }
         self.clear_on_exit();
         self.s.procs.cache.flush_wait();
-        if let Err(e) = self.s.normal.client.close() {
-            eprintln!("sillar: cookies sin guardar: {e}");
-        }
-        // Lo del perfil que no se pudo escribir antes, una vez mas.
-        let logins = self.s.autofill.save();
-        if !(self.s.profile.save() && self.s.profile.flush_storage(&self.s.normal.storage) && logins) {
-            eprintln!("sillar: perfil sin guardar");
+        if kept {
+            if let Err(e) = self.s.normal.client.close() {
+                eprintln!("sillar: cookies sin guardar: {e}");
+            }
+            // Lo del perfil que no se pudo escribir antes, una vez mas.
+            let logins = self.s.autofill.save();
+            if !(self.s.profile.save() && self.s.profile.flush_storage(&self.s.normal.storage) && logins) {
+                eprintln!("sillar: perfil sin guardar");
+            }
         }
         // Lo que quede a medias no sobrevive a la sesion: se cancela y se borra el temporal.
         for d in &mut self.s.downloads {

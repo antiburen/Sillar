@@ -142,7 +142,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .method("toJSON", 0, |cx, rt, c| crate::entry::json(cx, rt, c.this, &resource_keys()));
     for name in RESOURCE_ZERO {
-        res = res.getter(name, move |cx, rt, c| own_or(cx, rt, c, name, |_| num(0.0)));
+        res = res.getter(*name, move |cx, rt, c| own_or(cx, rt, c, name, |_| num(0.0)));
     }
     let res = res.obj(rt, reg);
     Cls::new(cx, "PerformanceNavigationTiming")

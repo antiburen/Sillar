@@ -656,22 +656,22 @@ pub(super) fn context_class(cx: &Rc<Cx>, name: &str) -> Cls {
         let iv = format!("uniform{n}iv");
         let (f2, fv2, i2, iv2) = (f.clone(), fv.clone(), i.clone(), iv.clone());
         c = c
-            .method(&f, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Float(n), false, &f2))
-            .method(&fv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Float(n), true, &fv2))
-            .method(&i, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Int(n), false, &i2))
-            .method(&iv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Int(n), true, &iv2));
+            .method(f, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Float(n), false, &f2))
+            .method(fv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Float(n), true, &fv2))
+            .method(i, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Int(n), false, &i2))
+            .method(iv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Int(n), true, &iv2));
         if n >= 2 {
             let m = format!("uniformMatrix{n}fv");
             let m2 = m.clone();
-            c = c.method(&m, 3, move |cx, rt, call| uniform(cx, rt, call, UKind::Mat(n), false, &m2));
+            c = c.method(m, 3, move |cx, rt, call| uniform(cx, rt, call, UKind::Mat(n), false, &m2));
         }
         let va = format!("vertexAttrib{n}f");
         let vav = format!("vertexAttrib{n}fv");
         let (va2, vav2) = (va.clone(), vav.clone());
         let nn = n as usize;
         c = c
-            .method(&va, 1 + n as u32, move |cx, rt, call| vertex_attrib(cx, rt, call, nn, false, &va2))
-            .method(&vav, 2, move |cx, rt, call| vertex_attrib(cx, rt, call, nn, true, &vav2));
+            .method(va, 1 + n as u32, move |cx, rt, call| vertex_attrib(cx, rt, call, nn, false, &va2))
+            .method(vav, 2, move |cx, rt, call| vertex_attrib(cx, rt, call, nn, true, &vav2));
     }
     c
 }

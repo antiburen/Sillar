@@ -222,7 +222,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         let mut keys = BASE_KEYS.to_vec();
         keys.extend_from_slice(attributes);
         for k in attributes {
-            class = class.getter(k, slot(k));
+            class = class.getter(*k, slot(k));
         }
         if let Some(k) = element {
             class = class.getter(k, connected(k)).getter("id", move |cx, rt, c| {

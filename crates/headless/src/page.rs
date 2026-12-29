@@ -15,6 +15,10 @@ use std::time::{Duration, Instant};
 
 /// Lo mas que se trae de una pagina en una sola cosa, en caracteres.
 const MAX_OUTPUT: usize = 8 << 20;
+/// Cada cuanto se mira, mientras se espera un resultado, si el documento sigue siendo el mismo.
+const LOOK: Duration = Duration::from_millis(100);
+/// Cada cuanto se vuelve a mirar una pagina que aun no se da por acabada.
+const STEP: Duration = Duration::from_millis(5);
 /// Cuanto se espera a lo que se evalua.
 const EVAL_PATIENCE: Duration = Duration::from_secs(20);
 /// Sin peticiones ni cambios durante esto, una pagina con scripts ha acabado; tras pulsar o teclear,
@@ -102,6 +106,10 @@ impl Browser {
         loop {
             {
                 let mut seen = self.remote.seen();
+                // Hasta que llegue algo de la pagina; si no llega, se mira si sigue siendo la misma.
+                while !seen.refused(page) && !seen.has(page, &end) && looked.elapsed() <= LOOK {
+                    seen = self.remote.news(seen, LOOK);
+                }
                 if seen.refused(page) {
                     return Err(NO_SCRIPTS.into());
                 }
@@ -113,7 +121,7 @@ impl Browser {
                     };
                 }
             }
-            if looked.elapsed() > Duration::from_millis(100) {
+            if looked.elapsed() > LOOK {
                 looked = Instant::now();
                 // Con otro documento, la marca ya no llega: vale lo que hubiera llegado.
                 if self.remote.ui(move |s| s.procs().page_doc(page))? != doc {
@@ -128,7 +136,6 @@ impl Browser {
             if start.elapsed() > patience {
                 return Err("the page is not responding".into());
             }
-            pause(1);
         }
     }
 
@@ -161,11 +168,14 @@ impl Browser {
     /// `max` o si no se puede ensenar.
     pub fn settle(&mut self, max: Duration, cap: Duration, quiet_for: Duration) -> Result<(), String> {
         let start = Instant::now();
-        let (mut loaded, mut quiet, mut last) = (None, None, String::new());
+        // `seen_at`: cuando se vio `last` ya cargada, que es desde cuando puede llevar quieta.
+        let (mut loaded, mut quiet, mut last, mut seen_at) = (None, None, String::new(), None);
         loop {
+            let changes = self.remote.changes();
+            let mut next = STEP;
             let tab = self.active()?;
             if tab.loading {
-                (loaded, quiet) = (None, None);
+                (loaded, quiet, seen_at) = (None, None, None);
             } else {
                 if let Some(e) = &tab.error {
                     return Err(format!("could not load the page: {e}"));
@@ -180,17 +190,24 @@ impl Browser {
                     None => (0, String::new()),
                 };
                 let still = fetches == 0 && probe == last && (probe.is_empty() || probe.starts_with("complete"));
+                let now = Instant::now();
+                let before = seen_at.replace(now).unwrap_or(now);
                 last = probe;
                 if fetches == 0 && last.starts_with("complete") && last.ends_with("|0") {
                     return Ok(());
                 }
                 if still {
-                    let calm = quiet.get_or_insert_with(Instant::now).elapsed();
+                    let calm = quiet.get_or_insert(before).elapsed();
                     if calm >= quiet_for || calm >= CALM && last.ends_with("|1") && self.nothing_ahead() {
                         return Ok(());
                     }
                 } else {
                     quiet = None;
+                }
+                // Con scripts y sin nada en curso, lo siguiente que puede pasar es que se cumpla la calma.
+                if fetches == 0 && last.starts_with("complete") && last.ends_with("|1") {
+                    let calm = quiet.map_or(Duration::ZERO, |q: Instant| q.elapsed());
+                    next = CALM.checked_sub(calm).filter(|d| !d.is_zero()).unwrap_or(STEP);
                 }
                 if loaded.elapsed() >= cap {
                     return Ok(());
@@ -202,7 +219,11 @@ impl Browser {
                     None => Err(format!("timed out after {} ms waiting for the page to load", max.as_millis())),
                 };
             }
-            pause(5);
+            // Cargando, se sigue en cuanto la pestana cambie.
+            match tab.loading {
+                true => self.remote.moved(changes, next),
+                false => std::thread::sleep(next),
+            }
         }
     }
 

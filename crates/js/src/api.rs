@@ -167,7 +167,11 @@ pub struct ClassBuilder {
     member_flags: Vec<(String, u8)>,
     branded: bool,
     own: Vec<(String, OwnMember)>,
+    deferred: Option<Deferred>,
 }
+
+/// Lo que da los miembros de una clase al construirla (ver [`ClassBuilder::deferred_members`]).
+type Deferred = Box<dyn FnOnce(ClassBuilder) -> ClassBuilder>;
 
 /// Un miembro `[LegacyUnforgeable]` aun sin funciones.
 enum OwnMember {
@@ -207,6 +211,18 @@ impl ClassBuilder {
     /// Sus instancias ademas se pueden llamar, como `document.all` (un `[[Call]]` heredado).
     pub fn legacy_caller(mut self, f: impl Fn(&mut Runtime, &CallInfo) -> HostResult + 'static) -> Self {
         self.caller = Some(Rc::new(f));
+        self
+    }
+    /// Metodos, accesores y marcas que no se declaran hasta que la clase se construye: `f` recibe
+    /// un declarador vacio y devuelve los suyos (solo cuentan `method`, `static_method`, `getter`,
+    /// `accessor` y `member_flags`), que van tras los que ya tenga. Una ventana declara cientos de
+    /// clases y una pagina usa unas pocas: lo de las demas no llega a crearse ni a internar sus
+    /// nombres. `f` no puede depender de nada que la pagina pueda cambiar.
+    pub fn deferred_members(mut self, f: impl FnOnce(ClassBuilder) -> ClassBuilder + 'static) -> Self {
+        self.deferred = Some(match self.deferred.take() {
+            Some(first) => Box::new(move |b| f(first(b))),
+            None => Box::new(f),
+        });
         self
     }
     /// Clase de la que hereda el prototipo.
@@ -372,6 +388,7 @@ struct PendingClass {
     member_flags: Vec<(String, u8)>,
     own: Vec<(String, OwnMember)>,
     then: Vec<BuildStep>,
+    deferred: Option<Deferred>,
 }
 
 pub(crate) struct HostClass {
@@ -2189,6 +2206,7 @@ impl Runtime {
             member_flags: b.member_flags,
             own: b.own,
             then: Vec::new(),
+            deferred: b.deferred,
         };
         let mut chain = b.parent.and_then(|p| self.class_ref(p.0)).map_or_else(Vec::new, |c| c.chain.to_vec());
         chain.push(self.brands.id(&pending.name));
@@ -2245,7 +2263,10 @@ impl Runtime {
         // El padre primero, y por identificador: lo que el global diga con su nombre no cuenta.
         let parent = self.class_ref(class)?.pending.as_ref()?.parent;
         let parent = parent.and_then(|p| self.built_class(p.0));
-        let p = *self.class_mut(class)?.pending.take()?;
+        let mut p = *self.class_mut(class)?.pending.take()?;
+        if let Some(more) = p.deferred.take() {
+            self.add_deferred(&mut p, more);
+        }
         let back = self.enter_class_realm(class);
         let proto = self.new_object();
         let name = p.name;
@@ -2280,20 +2301,31 @@ impl Runtime {
         let flags = |name: &str| p.member_flags.iter().find(|(n, _)| n == name).map_or(0, |m| m.1);
         // Un metodo que se llama como un accesor cede ante el.
         let taken: Vec<PropKey> = accessors.iter().map(|a| a.0).collect();
+        let unflagged = if branded { self.member_need(class, 0) } else { 0 };
         for (key, get, set) in accessors {
-            let name = self.member_name(key);
-            let need = if branded { self.member_need(class, flags(&name)) } else { 0 };
-            self.class_accessor(class, proto, &name, get, set, need);
+            let need = if branded && !p.member_flags.is_empty() {
+                let name = self.member_name(key);
+                self.member_need(class, flags(&name))
+            } else {
+                unflagged
+            };
+            self.class_accessor(class, proto, key, get, set, need);
         }
         for (key, arity, f, is_static) in methods {
             if !is_static && taken.contains(&key) {
                 continue;
             }
-            let name = self.member_name(key);
-            let need = if is_static || !branded { 0 } else { self.member_need(class, flags(&name)) };
-            self.class_method(class, if is_static { ctor } else { proto }, &name, arity, f, need);
+            let need = if is_static || !branded {
+                0
+            } else if p.member_flags.is_empty() {
+                unflagged
+            } else {
+                let name = self.member_name(key);
+                self.member_need(class, flags(&name))
+            };
+            self.class_method(class, if is_static { ctor } else { proto }, key, arity, f, need);
         }
-        let need = if branded { self.member_need(class, 0) } else { 0 };
+        let need = unflagged;
         // En cada objeto, las operaciones `[LegacyUnforgeable]` y despues los atributos.
         let mut own = p.own;
         own.sort_by_cached_key(|(name, member)| match member {
@@ -2319,6 +2351,19 @@ impl Runtime {
             let _ = self.switch_realm(r);
         }
         Some((proto, ctor))
+    }
+    /// Declara en `p` lo que `more` dejo para cuando la clase se construyese.
+    fn add_deferred(&mut self, p: &mut PendingClass, more: Deferred) {
+        let b = more(ClassBuilder::default());
+        let mut methods = std::mem::take(&mut p.methods).into_vec();
+        methods.reserve_exact(b.methods.len());
+        methods.extend(b.methods.into_iter().map(|(n, arity, f, is_static)| (self.heap.name_key(&n), arity, f, is_static)));
+        p.methods = methods.into_boxed_slice();
+        let mut accessors = std::mem::take(&mut p.accessors).into_vec();
+        accessors.reserve_exact(b.accessors.len());
+        accessors.extend(b.accessors.into_iter().map(|(n, get, set)| (self.heap.name_key(&n), get, set)));
+        p.accessors = accessors.into_boxed_slice();
+        p.member_flags.extend(b.member_flags);
     }
     /// Las funciones de los miembros `[LegacyUnforgeable]` de `class`, una vez por realm, tras las
     /// de su padre.
@@ -2363,7 +2408,7 @@ impl Runtime {
     fn unforgeable(&self, class: u32, key: PropKey) -> bool {
         self.class_ref(class).is_some_and(|c| c.own.iter().any(|m| m.0 == key))
     }
-    fn member_name(&mut self, key: PropKey) -> String {
+    pub(crate) fn member_name(&mut self, key: PropKey) -> String {
         match key {
             PropKey::Str(s) => self.heap.str(s).to_string(),
             PropKey::Index(i) => i.to_string(),

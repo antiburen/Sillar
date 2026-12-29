@@ -7,8 +7,8 @@ use sillar_url::Url;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Mensajes de consola guardados de todas las pestanas.
 const MAX_LOG: usize = 1000;
@@ -67,6 +67,17 @@ pub(crate) struct Seen {
     results: VecDeque<(PageId, String)>,
     pub console: VecDeque<(PageId, String)>,
     pub dismissed: Vec<String>,
+    /// Cuantos resultados han llegado, y como estaban las pestanas la ultima vez que se miro.
+    answers: u64,
+    tabs: Vec<(Option<PageId>, bool, bool, bool)>,
+    changes: u64,
+}
+
+/// Lo visto y el aviso de que hay algo nuevo, para que quien lo espera no tenga que preguntar.
+#[derive(Default)]
+struct Board {
+    seen: Mutex<Seen>,
+    news: Condvar,
 }
 
 /// Lo que hay tras la marca de la consola.
@@ -87,6 +98,7 @@ impl Seen {
                 self.results.remove(i);
             }
             self.results.push_back((page, line));
+            self.answers += 1;
         } else if !line.starts_with("[Debug] sillar:") {
             // Menos las marcas de tiempos, que son del navegador.
             self.console.push_back((page, line));
@@ -99,6 +111,11 @@ impl Seen {
     /// Olvida los resultados de `page`.
     pub fn forget(&mut self, page: PageId) {
         self.results.retain(|(p, _)| *p != page);
+    }
+
+    /// Si `page` ya ha dado `mark`.
+    pub fn has(&self, page: PageId, mark: &str) -> bool {
+        self.results.iter().any(|(p, l)| *p == page && value(l) == mark)
     }
 
     /// Si `page` ha dicho que su documento no ejecuta scripts.
@@ -146,7 +163,7 @@ impl Outcome {
 pub struct Session {
     work: Option<Work>,
     jobs: Option<Receiver<Job>>,
-    seen: Arc<Mutex<Seen>>,
+    seen: Arc<Board>,
     code: Arc<AtomicI64>,
 }
 
@@ -188,8 +205,10 @@ impl Session {
     /// Guarda lo que las paginas escribieron y lo que se les descarto.
     fn collect(&self, shell: &mut dyn Shell) {
         let dismissed = shell.settle();
-        let pages: Vec<PageId> = shell.tabs().iter().filter_map(|t| t.page).collect();
-        let mut seen = lock(&self.seen);
+        let tabs: Vec<_> = shell.tabs().iter().map(|t| (t.page, t.loading, t.error.is_some(), t.active)).collect();
+        let pages: Vec<PageId> = tabs.iter().filter_map(|t| t.0).collect();
+        let mut seen = lock(&self.seen.seen);
+        let answers = seen.answers;
         seen.dismissed.extend(dismissed);
         seen.dismissed.truncate(20);
         seen.results.retain(|(p, _)| pages.contains(p));
@@ -197,6 +216,13 @@ impl Session {
             for line in shell.procs().take_console(page) {
                 seen.sort(page, line);
             }
+        }
+        let moved = seen.tabs != tabs;
+        if moved {
+            (seen.tabs, seen.changes) = (tabs, seen.changes + 1);
+        }
+        if moved || seen.answers != answers {
+            self.seen.news.notify_all();
         }
     }
 }
@@ -214,7 +240,7 @@ impl Drop for Quit {
 pub(crate) struct Remote {
     tx: Sender<Job>,
     wake: Arc<dyn Fn() + Send + Sync>,
-    seen: Arc<Mutex<Seen>>,
+    seen: Arc<Board>,
 }
 
 impl Remote {
@@ -235,7 +261,27 @@ impl Remote {
     }
 
     pub fn seen(&self) -> MutexGuard<'_, Seen> {
-        lock(&self.seen)
+        lock(&self.seen.seen)
+    }
+
+    /// Suelta `seen` hasta que haya algo nuevo o pase `most`.
+    pub fn news<'a>(&'a self, seen: MutexGuard<'a, Seen>, most: Duration) -> MutexGuard<'a, Seen> {
+        self.seen.news.wait_timeout(seen, most).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0)
+    }
+
+    /// Cuantas veces han cambiado las pestanas (carga, pagina, error, cual esta delante).
+    pub fn changes(&self) -> u64 {
+        self.seen().changes
+    }
+
+    /// Espera a que las pestanas cambien desde `since`, como mucho `most`.
+    pub fn moved(&self, since: u64, most: Duration) {
+        let end = Instant::now() + most;
+        let mut seen = self.seen();
+        while seen.changes == since {
+            let Some(left) = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) else { return };
+            seen = self.news(seen, left);
+        }
     }
 }
 

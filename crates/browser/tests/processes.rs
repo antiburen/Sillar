@@ -2220,6 +2220,37 @@ fn closing_incognito_forgets_its_closed_pages_and_renderers() {
     p.close_page(page2);
 }
 
+/// Como Chrome, el primer sitio se queda con el proceso del `about:blank` inicial ya cerrado, y
+/// solo el: uno que tuvo contenido o algo ejecutado no pasa nunca a otro sitio.
+#[test]
+fn the_first_site_takes_the_blank_process_and_no_other_is_ever_taken() {
+    let (port, _) = server();
+    let net = net();
+    net.client.allow_http("localhost");
+    let mut p = processes("renderer_child_entry", Vec::new());
+    let (here, there) = (format!("http://127.0.0.1:{port}/"), format!("http://localhost:{port}/"));
+    let blank = |p: &mut Processes| {
+        let (page, _) = load(p, &net, "about:blank");
+        let pid = p.page_pid(page).unwrap();
+        (page, pid)
+    };
+    let (page, first) = blank(&mut p);
+    p.close_page(page);
+    let (a, _) = load(&mut p, &net, &here);
+    assert_eq!(p.page_pid(a), Some(first), "el del about:blank ya cerrado");
+    p.close_page(a);
+    let (b, _) = load(&mut p, &net, &there);
+    assert_ne!(p.page_pid(b), Some(first), "el de un sitio no pasa a otro");
+    // Con algo evaluado en el, tampoco vale.
+    let (page, used) = blank(&mut p);
+    p.test_eval(page, "1");
+    p.close_page(page);
+    p.close_page(b);
+    let (c, _) = load(&mut p, &net, "data:text/html,x");
+    assert_ne!(p.page_pid(c), Some(used), "el que ejecuto algo");
+    p.close_page(c);
+}
+
 /// Borrar los datos del perfil olvida tambien lo que sus paginas cerradas aun podian enviar: lo
 /// que llega despues (escrituras y `keepalive`) no sale.
 #[test]
