@@ -1,0 +1,7 @@
+{"engines": [
+  {"name": "sillar", "bin": "/opt/sillar/sillar", "protocol": "mcp",
+   "screenshot": ["{bin}", "--headless", "--screenshot={out}", "{url}"],
+   "dump": ["{bin}", "--headless", "--dump-dom", "{url}"],
+   "session": ["{bin}", "mcp"],
+   "installed": ["/opt/sillar"]}
+]}
