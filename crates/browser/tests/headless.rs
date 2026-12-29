@@ -359,7 +359,8 @@ fn every_mcp_tool_works_on_a_real_page() {
     let tree = mcp.ok("snapshot", "{}");
     mcp.ok("click", &format!(r#"{{"ref":"{}"}}"#, reference(&tree, r#""Full""#)));
     mcp.ok("wait_for", r#"{"text":"left full screen"}"#);
-    // Sin ventanas a la vista y con sus procesos de siempre.
+    // Sin ventanas a la vista (en Linux lo mira `linux_headless`) y con sus procesos de siempre.
+    #[cfg(windows)]
     assert_eq!(sillar_sys::window::visible_window_titles(&["Cabeza-sin-ventana"]).unwrap(), [] as [String; 0]);
     let children = children_of(mcp.child.id());
     assert!(!children.is_empty());

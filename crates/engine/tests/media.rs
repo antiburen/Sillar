@@ -448,6 +448,8 @@ fn decode_audio_data_takes_aac_lc_and_refuses_he_aac() {
 /// Pagina con un `<video>` cuyo reproductor hace la propia prueba, y el numero de este.
 fn driven(script: &str) -> (Test, u32) {
     let mut t = Test::scripted();
+    // Hay pruebas que leen el color exacto de un fotograma.
+    t.script.as_mut().expect("scripts").canvas_noise = false;
     t.load(&format!("<!DOCTYPE html><body><video muted></video><script>const v = document.querySelector('video'), log = [];{script}</script>"));
     t.js("v.src = 'v.mp4'; 0");
     t.tick(50);
