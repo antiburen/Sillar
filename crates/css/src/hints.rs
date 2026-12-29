@@ -116,11 +116,13 @@ fn url(v: &str) -> String {
 
 /// Atributos de presentacion de SVG que son propiedades CSS con el mismo valor. `d` no: puede
 /// ser enorme y cambiar a cada fotograma, y quien lo dibuja ya lee el atributo.
-const SVG_PRESENTATION: [&str; 38] = [
+const SVG_PRESENTATION: [&str; 48] = [
     "clip-rule",
     "color",
     "color-interpolation-filters",
+    "cursor",
     "direction",
+    "display",
     "dominant-baseline",
     "fill",
     "fill-opacity",
@@ -134,12 +136,16 @@ const SVG_PRESENTATION: [&str; 38] = [
     "font-style",
     "font-variant",
     "font-weight",
+    "image-rendering",
     "letter-spacing",
     "marker-end",
     "marker-mid",
     "marker-start",
     "mask-type",
+    "opacity",
+    "overflow",
     "paint-order",
+    "pointer-events",
     "stop-color",
     "stop-opacity",
     "stroke",
@@ -151,9 +157,13 @@ const SVG_PRESENTATION: [&str; 38] = [
     "stroke-opacity",
     "stroke-width",
     "text-anchor",
+    "text-decoration",
+    "text-overflow",
     "transform-origin",
+    "unicode-bidi",
     "vector-effect",
     "visibility",
+    "white-space",
     "word-spacing",
 ];
 

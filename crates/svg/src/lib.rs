@@ -645,6 +645,15 @@ impl<'a> Renderer<'a> {
             return Some(v.to_string());
         }
         let e = self.doc.element(n)?;
+        // Con estilo calculado manda la cascada, que ya cuenta los atributos (y sus `var()`).
+        if matches!(name, "display" | "opacity")
+            && let Some(st) = self.computed(n)
+        {
+            return match name {
+                "display" => (st.layout.display == Display::None).then(|| "none".into()),
+                _ => Some(st.effects.opacity.0.to_string()),
+            };
+        }
         // En `<rect>` y `<image>`, `width` y `height` son propiedades CSS: manda la cascada, que
         // ya cuenta los atributos.
         let sized = matches!(name, "width" | "height") && matches!(&*e.name.as_str(), "rect" | "image");

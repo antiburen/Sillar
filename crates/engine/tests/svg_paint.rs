@@ -661,3 +661,26 @@ fn measuring_a_box_leaves_the_styles_of_hidden_drawings_for_whoever_uses_them() 
     let r = t.js("document.getElementById('s').setAttribute('class', 'b'); p.offsetWidth; document.getElementById('u').getBBox().width");
     assert_eq!(r, "30");
 }
+
+/// Los logos con version clara y oscura eligen cual se ve con `display="var(--x)"`.
+#[test]
+fn presentation_attributes_take_variables() {
+    let p = Picture::of(
+        "<style>:root { --light: inline; --dark: none; --half: 0 } .on { display: inline; opacity: 1 }</style>\
+         <svg width=80 height=20>\
+           <rect width=20 height=20 fill=red display='var(--light)' /><rect width=20 height=20 fill=blue display='var(--dark)' />\
+           <rect x=20 width=20 height=20 fill=blue opacity='var(--half)' />\
+           <rect x=40 width=20 height=20 fill=lime class=on display=none opacity=0 />\
+           <g display=none><rect x=60 width=20 height=20 fill=red /></g>\
+         </svg>\
+         <svg width=20 height=20 opacity='.5'><rect width=20 height=20 fill=blue /></svg>",
+    );
+    assert_eq!(p.at(10, 10), RED);
+    assert_eq!(p.at(30, 10), WHITE);
+    // Una regla de la hoja manda sobre el atributo.
+    assert_eq!(p.at(50, 10), LIME);
+    assert_eq!(p.at(70, 10), WHITE);
+    // La opacidad del `<svg>` de fuera se aplica una vez.
+    let [r, g, b] = p.at(10, 30);
+    assert!((126..=129).contains(&r) && r == g && b == 255, "{r} {g} {b}");
+}

@@ -179,7 +179,7 @@ impl Default for HostConfig {
             launch_args: vec!["--renderer".into()],
             launch_env: Vec::new(),
             memory_limit: 2 << 30,
-            soft_memory_limit: 1536 << 20,
+            soft_memory_limit: 2560 << 20,
             ping_interval: Duration::from_secs(2),
             hang_timeout: Duration::from_secs(8),
             input_hang_timeout: Duration::from_secs(15),
