@@ -440,6 +440,7 @@ fn add_color_stop(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn shown_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Source> {
     let src = image_source(cx, rt, v, what)?;
     let Source::Image(frame, clean) = src else { return Ok(src) };
+    let cx = &*sillar_webapi_core::blank::holder(cx, rt, v);
     let video = cx.node_of(rt, v).filter(|n| cx.doc().element(*n).is_some_and(|e| e.is_html("video")));
     let size = video.and_then(|n| cx.with_host(|h, d| h.media_state(d, n))).map(|s| (s.width, s.height));
     let shown = size

@@ -5,11 +5,12 @@
 use sillar_dom::NodeId;
 use sillar_js::{CallInfo, HostResult, Runtime, Value, ValueType};
 use sillar_webapi_core::bind::*;
+use sillar_webapi_core::blank::{Holder, holder};
 use sillar_webapi_core::cx::{Cx, Res, UNDEF};
 use sillar_webapi_core::exc::dom_err;
 use sillar_webapi_core::obj::ObjData;
 use sillar_webapi_core::observers::{ObsData, Target};
-use sillar_webapi_host::host::{Intersection, Rect, RootMargin};
+use sillar_webapi_host::host::{BoxSizes, Intersection, Rect, RootMargin};
 use std::rc::Rc;
 
 /// Vueltas maximas de `ResizeObserver` por fotograma.
@@ -43,14 +44,69 @@ fn set_active(cx: &Cx, rt: &mut Runtime, v: Value, d: u64, active: bool) -> Res<
     }
 }
 
+// Un elemento de otra ventana del mismo runtime y origen (el documento de un marco) lo mira un
+// auxiliar de aquella, con su geometria, y lo que ve se entrega al observador de esta.
+
+/// `v` si es un elemento de otra ventana que `cx` alcanza.
+fn far_element<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Option<(Holder<'a>, NodeId)> {
+    let home = holder(cx, rt, v);
+    let Holder::There(owner, _) = &home else { return None };
+    let n = owner.node_of(rt, v).filter(|&n| owner.doc().element(n).is_some())?;
+    Some((home, n))
+}
+
+/// El auxiliar de `this` en la ventana de `home` (ranura "far" de `this`, uno por realm); con
+/// `make`, creandolo si falta.
+fn helper(cx: &Cx, rt: &mut Runtime, this: Value, d: u64, home: &Holder<'_>, make: bool) -> Res<Option<Value>> {
+    let Holder::There(owner, realm) = home else { return Ok(None) };
+    let far = cx.slot_obj(rt, this, "far")?;
+    let key = format!("{realm:?}");
+    let v = get(cx, rt, far, &key)?;
+    if v.is_object() || !make {
+        return Ok(v.is_object().then_some(v));
+    }
+    // Los auxiliares de ventanas que ya no estan no se guardan: retendrian la ventana entera.
+    for k in rt.own_property_names(far).map_err(|e| cx.jerr(e))? {
+        let old = get(cx, rt, far, &k)?;
+        if matches!(holder(cx, rt, old), Holder::Here(_)) {
+            rt.delete_property(far, &k).map_err(|e| cx.jerr(e))?;
+        }
+    }
+    let root = cx.slot_get(rt, this, "root")?;
+    let data = match cx.s.borrow().objs.get(d) {
+        Some(ObjData::Observer(o)) => {
+            let there = if root.is_object() { owner.node_of(rt, root) } else { None };
+            ObsData {
+                intersection: o.intersection,
+                targets: Vec::new(),
+                root: there,
+                far_root: root.is_object() && there.is_none(),
+                helper: true,
+                margin: o.margin.clone(),
+                scroll_margin: o.scroll_margin.clone(),
+                thresholds: o.thresholds.clone(),
+                delay: o.delay,
+                track_visibility: o.track_visibility,
+            }
+        }
+        _ => return Ok(None),
+    };
+    let name = if data.intersection { "IntersectionObserver" } else { "ResizeObserver" };
+    let v = home.enter(rt, |owner, rt| {
+        let c = owner.c().get(name);
+        let v = owner.new_obj(rt, c, ObjData::Observer(Box::new(data)))?;
+        owner.slot_set(rt, v, "for", this)?;
+        Ok::<_, Value>(v)
+    })?;
+    define(cx, rt, far, &key, v)?;
+    Ok(Some(v))
+}
+
 fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> HostResult {
     let d = this_obs(cx, rt, call, intersection)?;
-    // Un elemento del documento en blanco de un marco no tiene caja (esos documentos no tienen
-    // layout): su tamano sigue en 0x0, que es el de partida, asi que nunca hay nada que avisar.
-    if !intersection && sillar_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
-        return UNDEF;
-    }
-    let Some(n) = cx.node_of(rt, call.arg(0)).filter(|&n| cx.doc().element(n).is_some()) else {
+    let far = far_element(cx, rt, call.arg(0));
+    let local = || cx.node_of(rt, call.arg(0)).filter(|&n| cx.doc().element(n).is_some());
+    let Some(n) = far.as_ref().map(|f| f.1).or_else(local) else {
         return Err(cx.type_error(rt, "Failed to execute 'observe': parameter 1 is not of type 'Element'."));
     };
     let box_kind = if intersection {
@@ -63,9 +119,24 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
             Some(_) => return Err(cx.type_error(rt, "The provided value is not a valid enum value of type ResizeObserverBoxOptions.")),
         }
     };
+    match far {
+        None => watch(cx, rt, call.this, d, n, box_kind)?,
+        Some((home, n)) => {
+            let Some(v) = helper(cx, rt, call.this, d, &home, true)? else { return UNDEF };
+            home.enter(rt, |owner, rt| match obs_of(owner, rt, v, intersection) {
+                Some(d) => watch(owner, rt, v, d, n, box_kind),
+                None => Ok(()),
+            })?;
+        }
+    }
+    UNDEF
+}
+
+/// Apunta `n` como objetivo del observador `ov`, los dos de la ventana de `cx`.
+fn watch(cx: &Cx, rt: &mut Runtime, ov: Value, d: u64, n: NodeId, box_kind: u8) -> Res<()> {
     {
         let mut s = cx.s.borrow_mut();
-        let Some(ObjData::Observer(o)) = s.objs.get_mut(d) else { return UNDEF };
+        let Some(ObjData::Observer(o)) = s.objs.get_mut(d) else { return Ok(()) };
         o.targets.retain(|t| t.node != n);
         if o.targets.len() >= MAX_TARGETS {
             drop(s);
@@ -74,55 +145,95 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
         o.targets.push(Target { node: n, last: (-1.0, -1.0), box_kind, at: f64::NEG_INFINITY, visible: false });
     }
     let w = cx.wrap(rt, n)?;
-    let t = cx.slot_obj(rt, call.this, "t")?;
+    let t = cx.slot_obj(rt, ov, "t")?;
     define(cx, rt, t, &n.index().to_string(), w)?;
-    set_active(cx, rt, call.this, d, true)?;
+    set_active(cx, rt, ov, d, true)?;
     let implicit = match cx.s.borrow().objs.get(d) {
-        Some(ObjData::Observer(o)) if intersection && o.root.is_none() => Some(has_margin(o)),
+        Some(ObjData::Observer(o)) if o.intersection && o.root.is_none() && !o.far_root => Some(has_margin(o)),
         _ => None,
     };
-    {
-        let mut page = cx.page.borrow_mut();
-        (page.ev.observers, page.ev.observing) = (true, true);
-        if let Some(margin) = implicit {
-            page.ev.implicit_root.0 = true;
-            page.ev.implicit_root.1 |= margin;
-        }
+    let mut page = cx.page.borrow_mut();
+    (page.ev.observers, page.ev.observing) = (true, true);
+    if let Some(margin) = implicit {
+        page.ev.implicit_root.0 = true;
+        page.ev.implicit_root.1 |= margin;
     }
-    UNDEF
+    Ok(())
 }
+
 fn unobserve(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> HostResult {
     let d = this_obs(cx, rt, call, intersection)?;
-    if !intersection && sillar_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
+    if let Some((home, n)) = far_element(cx, rt, call.arg(0)) {
+        if let Some(v) = helper(cx, rt, call.this, d, &home, false)? {
+            home.enter(rt, |owner, rt| match obs_of(owner, rt, v, intersection) {
+                Some(d) => unwatch(owner, rt, v, d, n),
+                None => Ok(()),
+            })?;
+        }
         return UNDEF;
     }
     let Some(n) = cx.node_of(rt, call.arg(0)) else {
         return Err(cx.type_error(rt, "Failed to execute 'unobserve': parameter 1 is not of type 'Element'."));
     };
+    unwatch(cx, rt, call.this, d, n)?;
+    UNDEF
+}
+
+fn unwatch(cx: &Cx, rt: &mut Runtime, ov: Value, d: u64, n: NodeId) -> Res<()> {
     let empty = {
         let mut s = cx.s.borrow_mut();
-        let Some(ObjData::Observer(o)) = s.objs.get_mut(d) else { return UNDEF };
+        let Some(ObjData::Observer(o)) = s.objs.get_mut(d) else { return Ok(()) };
         o.targets.retain(|t| t.node != n);
         o.targets.is_empty()
     };
-    let t = cx.slot_obj(rt, call.this, "t")?;
+    let t = cx.slot_obj(rt, ov, "t")?;
     rt.delete_property(t, &n.index().to_string()).map_err(|e| cx.jerr(e))?;
     if empty {
-        set_active(cx, rt, call.this, d, false)?;
+        set_active(cx, rt, ov, d, false)?;
     }
-    UNDEF
+    Ok(())
 }
+
 fn disconnect(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> HostResult {
     let d = this_obs(cx, rt, call, intersection)?;
+    let far = cx.slot_get(rt, call.this, "far")?;
+    if far.is_object() {
+        for key in rt.own_property_names(far).map_err(|e| cx.jerr(e))? {
+            let v = get(cx, rt, far, &key)?;
+            holder(cx, rt, v).enter(rt, |owner, rt| match obs_of(owner, rt, v, intersection) {
+                Some(d) => forget(owner, rt, v, d),
+                None => Ok(()),
+            })?;
+        }
+        cx.slot_set(rt, call.this, "far", Value::UNDEFINED)?;
+    }
+    forget(cx, rt, call.this, d)?;
+    UNDEF
+}
+
+/// Quita los objetivos del observador `ov` y lo que tuviera pendiente.
+fn forget(cx: &Cx, rt: &mut Runtime, ov: Value, d: u64) -> Res<()> {
     if let Some(ObjData::Observer(o)) = cx.s.borrow_mut().objs.get_mut(d) {
         o.targets.clear();
     }
     let n = cx.nobj(rt)?;
-    cx.slot_set(rt, call.this, "t", n)?;
+    cx.slot_set(rt, ov, "t", n)?;
     let q = array(rt, &[])?;
-    cx.slot_set(rt, call.this, "q", q)?;
-    set_active(cx, rt, call.this, d, false)?;
-    UNDEF
+    cx.slot_set(rt, ov, "q", q)?;
+    set_active(cx, rt, ov, d, false)
+}
+
+/// El observador al que se avisa por `ov` y su ventana: el mismo, o aquel del que es auxiliar en
+/// otra. `None` si la suya ya no se alcanza.
+fn front<'a>(cx: &'a Cx, rt: &mut Runtime, ov: Value) -> Res<Option<(Value, Holder<'a>)>> {
+    let of = cx.slot_get(rt, ov, "for")?;
+    if !of.is_object() {
+        return Ok(Some((ov, Holder::Here(cx))));
+    }
+    Ok(match holder(cx, rt, of) {
+        Holder::Here(_) => None,
+        home => Some((of, home)),
+    })
 }
 
 fn active_observers(cx: &Cx, rt: &mut Runtime, intersection: bool) -> Res<Vec<(Value, u64)>> {
@@ -146,6 +257,22 @@ fn size_obj(cx: &Cx, rt: &mut Runtime, inline: f64, block: f64) -> HostResult {
     Ok(v)
 }
 
+fn resize_entry(cx: &Cx, rt: &mut Runtime, target: Value, sizes: &BoxSizes) -> HostResult {
+    let c = cx.c().get("ResizeObserverEntry");
+    let e = cx.new_obj(rt, c, ObjData::Plain)?;
+    cx.slot_set(rt, e, "target", target)?;
+    let cr = sillar_webapi_core::geometry::dom_rect(cx, rt, sizes.content)?;
+    cx.slot_set(rt, e, "contentRect", cr)?;
+    for (k, s) in [("borderBoxSize", sizes.border_box), ("contentBoxSize", sizes.content_box), ("devicePixelContentBoxSize", sizes.device_pixel_content_box)] {
+        let so = size_obj(cx, rt, s.0, s.1)?;
+        let a = array(rt, &[so])?;
+        let f = cx.misc(rt, "freeze");
+        call(cx, rt, f, Value::UNDEFINED, &[a])?;
+        cx.slot_set(rt, e, k, a)?;
+    }
+    Ok(e)
+}
+
 /// Una pasada de `ResizeObserver`. Devuelve si quedaron cambios sin entregar.
 fn resize_round(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     let list = active_observers(cx, rt, false)?;
@@ -154,6 +281,11 @@ fn resize_round(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
         let targets: Vec<(NodeId, (f64, f64), u8)> = match cx.s.borrow().objs.get(d) {
             Some(ObjData::Observer(o)) => o.targets.iter().map(|t| (t.node, t.last, t.box_kind)).collect(),
             _ => continue,
+        };
+        let Some((to, home)) = front(cx, rt, ov)? else {
+            // La ventana del observador ya no esta: el auxiliar se suelta.
+            forget(cx, rt, ov, d)?;
+            continue;
         };
         let mut entries = Vec::new();
         for (n, last, kind) in targets {
@@ -174,28 +306,17 @@ fn resize_round(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
             {
                 t.last = cur;
             }
-            let c = cx.c().get("ResizeObserverEntry");
-            let e = cx.new_obj(rt, c, ObjData::Plain)?;
             let tw = cx.wrap(rt, n)?;
-            cx.slot_set(rt, e, "target", tw)?;
-            let cr = sillar_webapi_core::geometry::dom_rect(cx, rt, sizes.content)?;
-            cx.slot_set(rt, e, "contentRect", cr)?;
-            for (k, s) in
-                [("borderBoxSize", sizes.border_box), ("contentBoxSize", sizes.content_box), ("devicePixelContentBoxSize", sizes.device_pixel_content_box)]
-            {
-                let so = size_obj(cx, rt, s.0, s.1)?;
-                let a = array(rt, &[so])?;
-                let f = cx.misc(rt, "freeze");
-                call(cx, rt, f, Value::UNDEFINED, &[a])?;
-                cx.slot_set(rt, e, k, a)?;
-            }
+            let e = home.enter(rt, |cx, rt| resize_entry(cx, rt, tw, &sizes))?;
             entries.push(e);
         }
         if !entries.is_empty() {
             any = true;
-            let a = array(rt, &entries)?;
-            let cb = cx.slot_get(rt, ov, "cb")?;
-            cx.invoke(rt, cb, ov, &[a, ov])?;
+            home.enter(rt, |cx, rt| {
+                let a = array(rt, &entries)?;
+                let cb = cx.slot_get(rt, to, "cb")?;
+                cx.invoke(rt, cb, to, &[a, to])
+            })?;
         }
     }
     Ok(any)
@@ -298,9 +419,15 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let mut tracking = false;
     let mut due = Vec::new();
     let mut thresholds = Vec::new();
+    let mut fronts = Vec::new();
     let mut implicit = (false, false);
-    for (k, &(_, d)) in list.iter().enumerate() {
-        let (targets, root, margin, scroll, track) = match cx.s.borrow_mut().objs.get_mut(d) {
+    for (k, &(ov, d)) in list.iter().enumerate() {
+        let to = front(cx, rt, ov)?;
+        if to.is_none() {
+            forget(cx, rt, ov, d)?;
+        }
+        fronts.push(to);
+        let (targets, far_root, root, margin, scroll, track) = match cx.s.borrow_mut().objs.get_mut(d) {
             Some(ObjData::Observer(o)) => {
                 let delay = f64::from(o.delay);
                 let mut targets = Vec::new();
@@ -315,11 +442,11 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                     }
                 }
                 tracking |= o.track_visibility && !o.targets.is_empty();
-                if o.root.is_none() && !o.targets.is_empty() {
+                if o.root.is_none() && !o.far_root && !o.targets.is_empty() {
                     implicit = (true, implicit.1 || has_margin(o));
                 }
                 thresholds.push(o.thresholds.clone());
-                (targets, o.root, root_margin(&o.margin), root_margin(&o.scroll_margin), o.track_visibility)
+                (targets, o.far_root, o.root, root_margin(&o.margin), root_margin(&o.scroll_margin), o.track_visibility)
             }
             _ => {
                 thresholds.push(Vec::new());
@@ -330,7 +457,10 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
             if cx.doc().get(n).is_none() {
                 continue;
             }
-            let info = cx.with_host(|h, doc| h.intersection(doc, n, root, margin, scroll)).unwrap_or_default();
+            let info = match far_root {
+                true => Intersection::default(),
+                false => cx.with_host(|h, doc| h.intersection(doc, n, root, margin, scroll)).unwrap_or_default(),
+            };
             if info.pending {
                 continue;
             }
@@ -373,50 +503,62 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         if !changed {
             continue;
         }
-        let c = cx.c().get("IntersectionObserverEntry");
-        let e = cx.new_obj(rt, c, ObjData::Plain)?;
+        let Some((_, home)) = &fronts[k] else { continue };
         let tw = cx.wrap(rt, n)?;
-        cx.slot_set(rt, e, "target", tw)?;
-        cx.slot_set(rt, e, "time", Value::number(now))?;
-        let rb = match info.hidden_root {
-            true => Value::NULL,
-            false => sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?,
-        };
-        cx.slot_set(rt, e, "rootBounds", rb)?;
-        let bb = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
-        cx.slot_set(rt, e, "boundingClientRect", bb)?;
-        let ir = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
-        cx.slot_set(rt, e, "intersectionRect", ir)?;
-        cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
-        cx.slot_set(rt, e, "isVisible", Value::boolean(visible))?;
-        cx.slot_set(rt, e, "intersectionRatio", Value::number(ratio))?;
+        let e = home.enter(rt, |cx, rt| intersection_entry(cx, rt, tw, now, &info, visible, ratio))?;
         queued[k].push(e);
     }
     // A cada cola de una vez: ampliarla entrada a entrada la copiaria entera cada vez.
     let mut notify = Vec::new();
-    for (entries, &(ov, _)) in queued.into_iter().zip(&list) {
+    for (entries, front) in queued.into_iter().zip(&fronts) {
+        let Some((to, home)) = front else { continue };
         if entries.is_empty() {
             continue;
         }
-        let q = cx.slot_get(rt, ov, "q")?;
-        let mut all = if q.is_object() { own_list(cx, rt, q)? } else { Vec::new() };
-        all.extend(entries);
-        let a = array(rt, &all)?;
-        cx.slot_set(rt, ov, "q", a)?;
-        notify.push(ov);
+        home.enter(rt, |cx, rt| {
+            let q = cx.slot_get(rt, *to, "q")?;
+            let mut all = if q.is_object() { own_list(cx, rt, q)? } else { Vec::new() };
+            all.extend(entries);
+            let a = array(rt, &all)?;
+            cx.slot_set(rt, *to, "q", a)
+        })?;
+        notify.push((*to, home));
     }
-    for ov in notify {
-        // Lo que un aviso anterior se llevo (`takeRecords`, `disconnect`) ya no se entrega.
-        let q = cx.slot_get(rt, ov, "q")?;
-        if !q.is_object() || own_list(cx, rt, q)?.is_empty() {
-            continue;
-        }
-        let empty = array(rt, &[])?;
-        cx.slot_set(rt, ov, "q", empty)?;
-        let cb = cx.slot_get(rt, ov, "cb")?;
-        cx.invoke(rt, cb, ov, &[q, ov])?;
+    for (to, home) in notify {
+        home.enter(rt, |cx, rt| {
+            // Lo que un aviso anterior se llevo (`takeRecords`, `disconnect`) ya no se entrega.
+            let q = cx.slot_get(rt, to, "q")?;
+            if !q.is_object() || own_list(cx, rt, q)?.is_empty() {
+                return Ok::<_, Value>(());
+            }
+            let empty = array(rt, &[])?;
+            cx.slot_set(rt, to, "q", empty)?;
+            let cb = cx.slot_get(rt, to, "cb")?;
+            cx.invoke(rt, cb, to, &[q, to])?;
+            Ok(())
+        })?;
     }
     Ok(())
+}
+
+fn intersection_entry(cx: &Cx, rt: &mut Runtime, target: Value, now: f64, info: &Intersection, visible: bool, ratio: f64) -> HostResult {
+    let c = cx.c().get("IntersectionObserverEntry");
+    let e = cx.new_obj(rt, c, ObjData::Plain)?;
+    cx.slot_set(rt, e, "target", target)?;
+    cx.slot_set(rt, e, "time", Value::number(now))?;
+    let rb = match info.hidden_root {
+        true => Value::NULL,
+        false => sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?,
+    };
+    cx.slot_set(rt, e, "rootBounds", rb)?;
+    let bb = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
+    cx.slot_set(rt, e, "boundingClientRect", bb)?;
+    let ir = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
+    cx.slot_set(rt, e, "intersectionRect", ir)?;
+    cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
+    cx.slot_set(rt, e, "isVisible", Value::boolean(visible))?;
+    cx.slot_set(rt, e, "intersectionRatio", Value::number(ratio))?;
+    Ok(e)
 }
 
 /// `new IntersectionObserverEntry(init)`: todos los miembros de `IntersectionObserverEntryInit`
@@ -492,6 +634,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                     intersection: false,
                     targets: Vec::new(),
                     root: None,
+                    far_root: false,
+                    helper: false,
                     margin: Default::default(),
                     scroll_margin: Default::default(),
                     thresholds: Vec::new(),
@@ -522,13 +666,21 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let dv = dict_get(cx, rt, o, "delay")?;
             let mut delay = if dv.is_undefined() { 0 } else { to_i32(cx, rt, dv)? };
             let rootv = dict_get(cx, rt, o, "root")?;
+            // Una raiz de otro documento del mismo origen vale: nada de este la corta.
+            let mut far_root = false;
             let root = if rootv.is_nullish() {
                 None
             } else {
                 match cx.node_of(rt, rootv) {
                     Some(n) => Some(n),
                     None => {
-                        return Err(cx.type_error(rt, "Failed to construct 'IntersectionObserver': The provided value is not of type '(Document or Element)'."));
+                        far_root = matches!(holder(cx, rt, rootv), Holder::There(owner, _) if owner.node_of(rt, rootv).is_some());
+                        if !far_root {
+                            return Err(
+                                cx.type_error(rt, "Failed to construct 'IntersectionObserver': The provided value is not of type '(Document or Element)'.")
+                            );
+                        }
+                        None
                     }
                 }
             };
@@ -561,10 +713,11 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 delay = delay.max(100);
             }
             let c = cx.c().get("IntersectionObserver");
-            let data = ObsData { intersection: true, targets: Vec::new(), root, margin, scroll_margin, thresholds, delay, track_visibility };
+            let data =
+                ObsData { intersection: true, targets: Vec::new(), root, far_root, helper: false, margin, scroll_margin, thresholds, delay, track_visibility };
             let v = cx.new_obj_for(rt, call, c, ObjData::Observer(Box::new(data)))?;
             cx.slot_set(rt, v, "cb", call.arg(0))?;
-            cx.slot_set(rt, v, "root", if root.is_some() { rootv } else { Value::NULL })?;
+            cx.slot_set(rt, v, "root", if root.is_some() || far_root { rootv } else { Value::NULL })?;
             let q = array(rt, &[])?;
             cx.slot_set(rt, v, "q", q)?;
             Ok(v)

@@ -16,7 +16,7 @@
   const hostList = H.list, hostGet = H.get, hostFrames = H.frames, hostControl = H.control, hostOnCss = H.onCss, hostPseudo = H.pseudo;
   const hostEventId = H.eventId, hostSample = H.sample, hostCssTimeline = H.cssTimeline, hostParseRange = H.parseRange, hostParseInset = H.parseInset;
   const construct = Reflect.construct;
-  const hostSet = H.set, hostFrame = H.frameTime, hostTask = H.task, hostComputed = H.computed, apply = Reflect.apply, TE = TypeError, P = Promise, DE = g.DOMException;
+  const hostElement = H.element, hostSet = H.set, hostFrame = H.frameTime, hostTask = H.task, hostComputed = H.computed, apply = Reflect.apply, TE = TypeError, P = Promise, DE = g.DOMException;
   // Lo que se llama cuando ya ha corrido la pagina se toma antes de que corra: ni recibe las
   // funciones de aqui ni los estados de animaciones que no tiene (las de una sombra cerrada).
   const call = f => (o, ...a) => apply(f, o, a);
@@ -27,6 +27,8 @@
   const Sym = Symbol;
   const precise = call(Num.prototype.toPrecision), lower = call(Str.prototype.toLowerCase), upper = call(Str.prototype.toUpperCase), trim = call(Str.prototype.trim), codeAt = call(Str.prototype.charCodeAt), slice = call(Str.prototype.slice);
   const exec = call(RegExp.prototype.exec), resolve = P.resolve, El = g.Element;
+  // Un elemento de esta ventana o de otra del mismo origen.
+  const isElement = v => apply(hostElement, H, [v]);
   const each = (a, f) => { for (let i = 0; i < a.length; i++) f(a[i], i); };
   const bare = () => setProto([], null);
   const def = (o, k, v) => dp(o, k, { __proto__: null, value: v, writable: true, configurable: true, enumerable: typeof k === 'number' });
@@ -514,7 +516,7 @@
           E.set(self, { __proto__: null, target: o.target, pseudo: o.pseudo, frames: framesOf(o), composite: o.composite, timing: { __proto__: null, ...o.timing }, anim: null, css: 0 });
           return self;
         }
-        if (target !== null && !(target instanceof El)) throw new TE("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
+        if (target !== null && !isElement(target)) throw new TE("Failed to construct 'KeyframeEffect': parameter 1 is not of type 'Element'.");
         const pseudo = options !== null && typeof options === 'object' ? pseudoOf(options.pseudoElement) : null;
         const times = timing(options, undefined, prefix);
         let composite = options !== null && typeof options === 'object' ? options.composite : undefined;
@@ -527,7 +529,7 @@
         return self;
       }
       get target() { return ef(this).target; }
-      set target(v) { const s = ef(this); if (v !== null && !(v instanceof El)) throw new TE("Failed to set the 'target' property: The provided value is not of type 'Element'."); own(s); if (s.anim) sync(s.anim, true); s.target = v; if (s.anim) sync(s.anim); }
+      set target(v) { const s = ef(this); if (v !== null && !isElement(v)) throw new TE("Failed to set the 'target' property: The provided value is not of type 'Element'."); own(s); if (s.anim) sync(s.anim, true); s.target = v; if (s.anim) sync(s.anim); }
       get pseudoElement() { return ef(this).pseudo; }
       set pseudoElement(v) { const s = ef(this), p = pseudoOf(v); own(s); if (s.anim) sync(s.anim, true); s.pseudo = p; if (s.anim) sync(s.anim); }
       get composite() { return ef(this).composite || 'replace'; }
@@ -1648,7 +1650,7 @@
   // ---- Element, Document ----
   const EP = g.Element.prototype;
   def(EP, 'animate', function animate(keyframes, options) {
-    if (!(this instanceof El)) throw new TE('Illegal invocation');
+    if (!isElement(this)) throw new TE('Illegal invocation');
     return loaded().animate(this, keyframes, options);
   });
   // Sin el guion cargado ni animaciones de CSS no hay nada que dar.

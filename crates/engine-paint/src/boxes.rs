@@ -211,10 +211,15 @@ impl<H: Host> Boxes<'_, H> {
         let visited = node.and_then(|n| self.visited(n));
         let colors = [&q.border_top_color, &q.border_right_color, &q.border_bottom_color, &q.border_left_color];
         let styles = [q.border_top_style, q.border_right_style, q.border_bottom_style, q.border_left_style];
-        let side = |k: usize| BorderSide {
-            width: w[k],
-            color: visited.as_ref().map_or_else(|| util::color(st.resolve_color(colors[k])), |v| util::color(v.border_colors[k])),
-            style: border_style(styles[k]),
+        let side = |k: usize| {
+            use BorderStyle::{Groove, Inset, Outset, Ridge};
+            // Un relieve sin color propio (`currentcolor`) parte del gris claro, sea cual sea `color`.
+            let color = if matches!(styles[k], Inset | Outset | Groove | Ridge) && matches!(colors[k], sillar_css::Color::Current) {
+                sillar_gfx::Color { r: 238, g: 238, b: 238, a: 255 }
+            } else {
+                visited.as_ref().map_or_else(|| util::color(st.resolve_color(colors[k])), |v| util::color(v.border_colors[k]))
+            };
+            BorderSide { width: w[k], color, style: border_style(styles[k]) }
         };
         let sides = [side(0), side(1), side(2), side(3)];
         if sides.iter().any(|s| s.width > 0.0 && s.color.a > 0) {

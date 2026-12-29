@@ -111,3 +111,31 @@ fn the_implicit_root_of_a_blank_frame_is_the_viewport_of_the_page() {
     assert_eq!(after(&mut t, "scrollTo(0, 0)"), "plano false 800x600");
     assert_eq!(t.errors(), Vec::<&str>::new());
 }
+
+#[test]
+fn observers_measure_elements_of_another_document_of_the_same_origin() {
+    let mut t = Test::scripted();
+    t.page.set_manual_clock(t.now);
+    t.load("<!DOCTYPE html><body style='margin:0'><div id=t style='width:40px;height:10px'></div>");
+    t.js(WATCH);
+    t.js("var log = [];
+          var f = frame(document, null, 'f', 'width:300px;height:200px'), d = f.contentDocument;
+          d.body.innerHTML = '<div id=a style=\"width:50%;height:20px\"></div><div style=\"height:1000px\"></div><div id=z style=\"width:5px;height:5px\"></div>';
+          var a = d.getElementById('a'), z = d.getElementById('z'), mine = document.getElementById('t');
+          var ro = new ResizeObserver(l => l.forEach(e => log.push('ro ' + e.target.id + ' ' + e.contentRect.width + ' ' + (e instanceof ResizeObserverEntry))));
+          var io = new IntersectionObserver(l => l.forEach(e => log.push('io ' + e.target.id + ' ' + e.isIntersecting + ' ' + e.boundingClientRect.width + ' ' + (e instanceof IntersectionObserverEntry))));
+          ro.observe(a); io.observe(a); io.observe(z);
+          var whole = (n, root, el) => new IntersectionObserver((l, o) => { log.push(n + ' ' + l[0].isIntersecting + ' ' + l[0].rootBounds.width); o.disconnect(); }, { root }).observe(el);
+          whole('own document', document, mine); whole('frame document', d, a); whole('other document', document, a);
+          var s = d.createElement('script');
+          s.textContent = 'new ResizeObserver(l => window.top.log.push(\"inside ro \" + l[0].contentRect.width)).observe(window.top.document.getElementById(\"t\"))';
+          d.body.append(s); 0");
+    assert_eq!(
+        told(&mut t),
+        "inside ro 40 | ro a 142.5 true | own document true 800 | io a true 142.5 true | io z false 5 true | frame document true 285 | other document false 0"
+    );
+    assert_eq!(after(&mut t, "f.style.width = '200px'"), "ro a 92.5 true");
+    assert_eq!(after(&mut t, "f.contentWindow.scrollTo(0, 900)"), "io a false 92.5 true | io z true 5 true");
+    assert_eq!(after(&mut t, "ro.unobserve(a); io.disconnect(); f.style.width = '300px'; f.contentWindow.scrollTo(0, 0)"), "");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}

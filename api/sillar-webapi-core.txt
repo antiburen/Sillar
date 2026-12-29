@@ -1743,6 +1743,8 @@ obj: struct NodeExtra
 obj: struct Picked
 obj: struct ScriptFlags
 observers: ObsData.delay: i32
+observers: ObsData.far_root: bool
+observers: ObsData.helper: bool
 observers: ObsData.intersection: bool
 observers: ObsData.margin: [String; 4]
 observers: ObsData.root: Option<NodeId>

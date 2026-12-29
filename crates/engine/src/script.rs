@@ -1133,12 +1133,15 @@ impl w::Host for Bridge {
         })
     }
     fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: w::RootMargin, scroll: w::RootMargin) -> Option<w::Intersection> {
+        // `root: document` es el viewport de este documento, sin mirar donde esta la pestana.
+        let own = root == Some(doc.root());
+        let root = root.filter(|_| !own);
         // La raiz implicita es el viewport sin sus barras: lo que mide `clientWidth` en la raiz.
         let page = root.is_none().then(|| self.scroll_metrics(doc, None));
         self.fresh(doc, None, |v| {
             // En un marco la raiz implicita es el viewport de la pestana, y sin saber donde queda
             // no se puede decir nada todavia.
-            let inside = root.is_none() && v.env.subframe;
+            let inside = root.is_none() && !own && v.env.subframe;
             let place = match v.sight.place {
                 Some(p) if inside => Some(p),
                 None if inside => return Some(w::Intersection { pending: true, ..w::Intersection::default() }),

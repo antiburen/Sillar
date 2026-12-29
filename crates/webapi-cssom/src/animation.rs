@@ -4,8 +4,10 @@
 use crate::timeline;
 use sillar_css::PseudoElement;
 use sillar_css::values::{AnimationDirection, AnimationFillMode, CssValue, TimelineRangeName};
+use sillar_dom::NodeId;
 use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use sillar_webapi_core::bind::*;
+use sillar_webapi_core::blank::{Holder, holder};
 use sillar_webapi_core::cx::{Cx, Res, UNDEF};
 use sillar_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
 use sillar_webapi_host::timeline::LinkClock;
@@ -19,6 +21,7 @@ const MAX_KEYFRAME_TEXT: usize = 64 << 10;
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "SillarAnimHost")
         .static_method("set", 3, set)
+        .static_method("element", 1, element)
         .static_method("frameTime", 0, frame_time)
         .static_method("onFrame", 1, on_frame)
         .static_method("task", 0, task)
@@ -70,9 +73,9 @@ fn frame_time(cx: &Cx, _: &mut Runtime, _: &CallInfo) -> HostResult {
 /// `SillarAnimHost.computed(elemento, propiedad)`: el valor computado, sin resolver contra la caja
 /// como hace `getComputedStyle`; es lo que escribe `commitStyles`.
 fn computed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let Some(node) = cx.node_of(rt, call.arg(0)) else { return UNDEF };
+    let Some((home, node)) = target(cx, rt, call.arg(0)) else { return UNDEF };
     let name = opt_str(cx, rt, call.arg(1))?.unwrap_or_default();
-    let value = cx.with_host(|h, d| h.computed_style(d, node, None)).map(|s| s.resolved_value(&name)).unwrap_or_default();
+    let value = home.with_host(|h, d| h.computed_style(d, node, None)).map(|s| s.resolved_value(&name)).unwrap_or_default();
     sv(rt, &value)
 }
 
@@ -282,15 +285,45 @@ fn on_css(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// `SillarAnimHost.set(elemento, id, descripcion | null)`, solo para `animations.js`.
+/// La ventana del nodo `v` y el nodo, sea de esta o de otra del mismo origen: alli esta lo que se
+/// pinta y se mide.
+fn target<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Option<(Holder<'a>, NodeId)> {
+    if let Some(n) = cx.node_of(rt, v) {
+        return Some((Holder::Here(cx), n));
+    }
+    let home = holder(cx, rt, v);
+    let n = home.node_of(rt, v)?;
+    Some((home, n))
+}
+
+/// `SillarAnimHost.element(v)`: `v` es un elemento al que esta ventana alcanza.
+fn element(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    Ok(Value::boolean(target(cx, rt, call.arg(0)).is_some_and(|(home, n)| home.doc().element(n).is_some())))
+}
+
+/// La clave con la que el motor de la ventana del elemento guarda la animacion `id` de `cx`: en un
+/// documento ajeno lleva el realm de quien la pide, para no pisar las de ese documento.
+fn engine_key(cx: &Cx, home: &Holder<'_>, id: u64) -> u64 {
+    match (home, cx.realm.get()) {
+        (Holder::There(..), Some(realm)) => {
+            let mut h = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(&realm, &mut h);
+            id & u64::from(u32::MAX) | std::hash::Hasher::finish(&h) << 32 | 1 << 63
+        }
+        _ => id,
+    }
+}
+
 fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let Some(node) = cx.node_of(rt, call.arg(0)) else { return UNDEF };
+    let Some((home, node)) = target(cx, rt, call.arg(0)) else { return UNDEF };
     let id = to_num(cx, rt, call.arg(1))?;
     if id.is_nan() || id < 0.0 {
         return UNDEF;
     }
+    let id = engine_key(cx, &home, id as u64);
     let spec = call.arg(2);
     if !spec.is_object() {
-        cx.with_host(|h, d| h.script_animation(d, node, id as u64, None));
+        home.with_host(|h, d| h.script_animation(d, node, id, None));
         return UNDEF;
     }
     let list = prop(cx, rt, spec, "k")?;
@@ -316,10 +349,10 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
     let pseudo = prop_str(cx, rt, spec, "pe")?;
     let target = match pseudo_of(&pseudo) {
-        None if named_transition(&pseudo) => match cx.with_host(|h, _| h.transition_pseudo(&pseudo)) {
+        None if named_transition(&pseudo) => match home.with_host(|h, _| h.transition_pseudo(&pseudo)) {
             // Sin transicion con ese nombre no hay a quien animar (y no es al elemento).
             None => {
-                cx.with_host(|h, d| h.script_animation(d, node, id as u64, None));
+                home.with_host(|h, d| h.script_animation(d, node, id, None));
                 return UNDEF;
             }
             found => found,
@@ -338,7 +371,8 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         easing: prop_str(cx, rt, spec, "e")?.chars().take(1024).collect(),
         link: {
             let link = prop(cx, rt, spec, "l")?;
-            timeline::script_link(cx, rt, link)?
+            // La linea es de este documento: el motor de otro no la tiene.
+            timeline::script_link(cx, rt, link)?.filter(|_| matches!(home, Holder::Here(_)))
         },
         current_time: finite(prop_num(cx, rt, spec, "t")?),
         rate: finite(prop_num(cx, rt, spec, "r")?),
@@ -347,6 +381,6 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             rt.to_boolean(p)
         },
     };
-    cx.with_host(|h, d| h.script_animation(d, node, id as u64, Some(&anim)));
+    home.with_host(|h, d| h.script_animation(d, node, id, Some(&anim)));
     UNDEF
 }

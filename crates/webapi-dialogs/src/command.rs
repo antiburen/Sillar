@@ -64,7 +64,10 @@ pub(crate) fn set_reference(cx: &Cx, rt: &mut Runtime, this: Value, n: NodeId, p
         domcore::remove_attribute(cx, rt, n, None, attr)?;
         return Ok(());
     }
-    if !cx.node_of(rt, v).is_some_and(|t| cx.doc().element(t).is_some()) {
+    // Uno de otro documento del mismo origen vale (el getter no lo da: no esta a su alcance).
+    let home = sillar_webapi_core::blank::holder(cx, rt, v);
+    let mine = cx.node_of(rt, v).map(|t| cx.doc().element(t).is_some());
+    if mine.or_else(|| home.node_of(rt, v).map(|t| home.doc().element(t).is_some())) != Some(true) {
         let interface = if html_is(&cx.doc(), n, "input") { "HTMLInputElement" } else { "HTMLButtonElement" };
         return Err(cx.type_error(rt, &format!("Failed to set the '{prop}' property on '{interface}': Failed to convert value to 'Element'.")));
     }

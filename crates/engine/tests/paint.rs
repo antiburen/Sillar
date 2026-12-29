@@ -539,3 +539,27 @@ fn an_outline_without_a_style_is_not_painted() {
         assert!(painted(&page(css)), "{css:?}");
     }
 }
+
+#[test]
+fn relief_borders_have_the_measured_shades_on_each_side() {
+    let mut t = Test::new();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0;background:#fff} div{width:40px;height:20px;border:6px solid}</style>
+         <div style='border-style:inset'></div><div style='border-style:outset;color:red'></div>
+         <div style='border:6px inset #000'></div><div style='border:6px inset red'></div><div style='border:6px groove #333'></div>
+         <iframe style='display:block;width:40px;height:20px'></iframe>",
+    );
+    let p = raster(&t.paint(), 300, 200);
+    // Arriba y abajo de la caja `n` (cada una mide 32 px de alto).
+    let sides = |n: u32| (pixel(&p, 300, 20, n * 32 + 1).0, pixel(&p, 300, 20, n * 32 + 30).0);
+    let gray = |v| (v, v, v);
+    // Sin color propio (`currentcolor`), el gris claro, sea cual sea `color`.
+    assert_eq!(sides(0), (154, 238));
+    assert_eq!(sides(1), (238, 154));
+    // Con negro escrito, los dos tonos se aclaran.
+    assert_eq!(sides(2), (84, 168));
+    assert_eq!(sides(3), (171, 255));
+    assert_eq!((pixel(&p, 300, 20, 4 * 32 + 1), pixel(&p, 300, 20, 4 * 32 + 4)), (gray(0), gray(135)));
+    // El `<iframe>` de serie: `2px inset`.
+    assert_eq!((pixel(&p, 300, 20, 160).0, pixel(&p, 300, 20, 160 + 23).0), (154, 238));
+}

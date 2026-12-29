@@ -455,9 +455,12 @@ fn not_a_source(what: &str) -> String {
 
 /// Imagen de un `CanvasImageSource` (sin copiar sus pixeles).
 pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Source> {
-    if let Some(n) = cx.node_of(rt, v) {
+    // Elemento, mapa o lienzo pueden ser de otro documento del mismo origen: se miran en su ventana,
+    // que sabe si su contenido es de fiar (los errores son de esta).
+    let theirs = crate::blank::holder(cx, rt, v);
+    if let Some((at, n)) = cx.node_of(rt, v).map(|n| (cx, n)).or_else(|| theirs.node_of(rt, v).map(|n| (&*theirs, n))) {
         let (is_img, is_canvas, is_video, is_svg_image) = {
-            let doc = cx.doc();
+            let doc = at.doc();
             let e = doc.element(n);
             (
                 e.is_some_and(|e| e.is_html("img")),
@@ -467,20 +470,20 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
             )
         };
         if is_img || is_svg_image || is_video {
-            if let Some(src) = cx.with_host(|h, d| h.image_bitmap(d, n)) {
+            if let Some(src) = at.with_host(|h, d| h.image_bitmap(d, n)) {
                 return Ok(Source::Image(src.bitmap, src.clean));
             }
-            if is_video && cx.with_host(|h, d| h.video_tainted(d, n)) {
+            if is_video && at.with_host(|h, d| h.video_tainted(d, n)) {
                 return Ok(Source::Tainted);
             }
-            let st = cx.with_host(|h, d| h.image_state(d, n));
+            let st = at.with_host(|h, d| h.image_state(d, n));
             if (is_img || is_svg_image) && st.complete && st.natural.is_none() && !st.current_src.is_empty() {
                 return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The HTMLImageElement provided is in the 'broken' state.", failed(what))));
             }
             return Ok(Source::NotReady);
         }
         if is_canvas {
-            let (w, h) = element_size(cx, n);
+            let (w, h) = element_size(at, n);
             if w == 0 || h == 0 {
                 return Err(dom_err(
                     cx,
@@ -490,10 +493,10 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
                 ));
             }
             // Lienzo WebGL: su dibujo (el lienzo WebGL nunca queda contaminado).
-            if let Some(b) = (crate::areas::areas().webgl_snapshot)(cx, rt, v)? {
+            if let Some(b) = (crate::areas::areas().webgl_snapshot)(at, rt, v)? {
                 return Ok(Source::Image(b, true));
             }
-            let s = cx.cv.elements.borrow().get(&n).cloned();
+            let s = at.cv.elements.borrow().get(&n).cloned();
             return Ok(match s.map(|s| (s.borrow().snapshot(), s.borrow().origin_clean)) {
                 Some((Some(b), clean)) => Source::Image(b, clean),
                 _ => blank(w, h).map_or(Source::NotReady, |b| Source::Image(b, true)),
@@ -501,8 +504,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
         }
         return Err(cx.type_error(rt, &not_a_source(what)));
     }
-    // Un mapa o un lienzo suelto pueden ser de otro documento.
-    let theirs = crate::blank::holder(cx, rt, v);
+    // Un mapa o un lienzo suelto.
     if let Some(d) = theirs.obj_data(rt, v) {
         // `OffscreenCanvas` con contexto WebGL: su dibujo.
         if matches!(theirs.s.borrow().objs.get(d), Some(ObjData::Offscreen(_)))

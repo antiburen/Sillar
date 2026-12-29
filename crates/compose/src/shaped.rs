@@ -3,7 +3,7 @@
 
 use crate::display::Recorder;
 use sillar_corners::{Contour, is_round};
-use sillar_gfx::border::{curved_regions, shade, side_groups, used_widths};
+use sillar_gfx::border::{bevel, curved_regions, side_groups, used_widths};
 use sillar_gfx::{BlendMode, BorderSide, BorderStyle, Color, FillRule, Filter, LineCap, Path, Point, Radii, Rect, Stroke};
 
 /// Mayor desenfoque de una sombra con forma, en pixeles.
@@ -175,7 +175,7 @@ impl Recorder {
                 }
             };
             let top_left = side == 0 || side == 3;
-            let dark = shade(s.color, 0.5);
+            let (dark, light) = bevel(s.color);
             match s.style {
                 BorderStyle::Solid | BorderStyle::None | BorderStyle::Hidden => ring(0.0, 1.0, s.color),
                 BorderStyle::Double if w[side] < 3.0 => ring(0.0, 1.0, s.color),
@@ -184,11 +184,11 @@ impl Recorder {
                     ring(2.0 / 3.0, 1.0, s.color);
                 }
                 BorderStyle::Groove | BorderStyle::Ridge => {
-                    let (a, b) = if (s.style == BorderStyle::Groove) == top_left { (dark, s.color) } else { (s.color, dark) };
+                    let (a, b) = if (s.style == BorderStyle::Groove) == top_left { (dark, light) } else { (light, dark) };
                     ring(0.0, 0.5, a);
                     ring(0.5, 1.0, b);
                 }
-                BorderStyle::Inset | BorderStyle::Outset => ring(0.0, 1.0, if (s.style == BorderStyle::Inset) == top_left { dark } else { s.color }),
+                BorderStyle::Inset | BorderStyle::Outset => ring(0.0, 1.0, if (s.style == BorderStyle::Inset) == top_left { dark } else { light }),
                 BorderStyle::Dashed | BorderStyle::Dotted => {
                     let width = w[side];
                     let stroke = if s.style == BorderStyle::Dashed {

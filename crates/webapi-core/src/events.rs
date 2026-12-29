@@ -345,7 +345,7 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
                 F::S => data.strs.push((name, Some(if v.is_undefined() { "".into() } else { to_str(cx, rt, v)?.into() }))),
                 F::Sn => data.strs.push((name, if v.is_nullish() { None } else { Some(to_str(cx, rt, v)?.into()) })),
                 F::J | F::Ju => {
-                    if name == "relatedTarget" && !v.is_nullish() && !is_event_target(cx, rt, v) {
+                    if name == "relatedTarget" && !v.is_nullish() && !is_related_target(cx, rt, v) {
                         return Err(cx.type_error(rt, "Failed to read the 'relatedTarget' property: The provided value is not of type 'EventTarget'."));
                     }
                     if !v.is_nullish()
@@ -509,7 +509,8 @@ fn is_platform_object(cx: &Cx, rt: &mut Runtime, v: Value, iface: &str) -> bool 
         let f = cx.misc(rt, name);
         rt.call_raw(f, Value::UNDEFINED, &[v])
     } else {
-        let p = rt.class_prototype(cx.c().get(iface));
+        // De otra ventana del mismo origen, el prototipo es el de alli.
+        let p = rt.class_prototype(crate::blank::holder(cx, rt, v).c().get(iface));
         let f = cx.misc(rt, "isProtoOf");
         rt.call_raw(f, p, &[v])
     };
@@ -523,6 +524,14 @@ fn is_event_target(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     let p = rt.class_prototype(cx.c().get("EventTarget"));
     let f = cx.misc(rt, "isProtoOf");
     matches!(rt.call_raw(f, p, &[v]), Ok(r) if rt.to_boolean(r))
+}
+
+/// [`is_event_target`], o lo es de otra ventana del mismo origen: su ventana o uno de sus objetos.
+fn is_related_target(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
+    let window = crate::blank::window_of(&cx.self_rc(), rt, v);
+    is_event_target(cx, rt, v)
+        || window.is_some_and(|w| w.page.borrow().origin().same_origin(&cx.page.borrow().origin()))
+        || matches!(crate::blank::holder(cx, rt, v), home @ crate::blank::Holder::There(..) if home.enter(rt, |cx, rt| is_event_target(cx, rt, v)))
 }
 
 fn ev_num(name: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
@@ -591,6 +600,12 @@ fn event_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, slot: &str) -> HostRes
     let v = cx.slot_get(rt, call.this, slot)?;
     // El que construye un guion da lo que se le dio.
     let as_given = slot != "source" && !with_event(cx, d, |e| e.trusted).unwrap_or(false);
+    // Uno de otro documento del mismo origen se ve igual, salvo lo que este en una sombra suya.
+    let home = crate::blank::holder(cx, rt, v);
+    if !as_given && let (None, Some(n)) = (cx.node_of(rt, v), home.node_of(rt, v)) {
+        let seen = crate::shadow::retarget(&home.doc(), n, home.doc().root());
+        return if seen == n { Ok(v) } else { home.enter(rt, |cx, rt| cx.wrap(rt, seen)) };
+    }
     let Some(n) = cx.node_of(rt, v).filter(|_| !as_given) else { return Ok(if as_given && !v.is_undefined() { v } else { Value::NULL }) };
     let at = current_target_of_event(cx, rt, call.this);
     let at = cx.node_of(rt, at);

@@ -340,3 +340,132 @@ fn un_observador_vigila_nodos_de_otro_documento() {
     assert!(w.lend_foreign_body_for_tests("ajeno"));
     check(&mut w, "throws(() => new MutationObserver(() => {}).observe(ajeno, {childList: true}), 'TypeError');");
 }
+
+fn con_marco() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
+    let (mut w, sh) = window();
+    sh.canvas.set(true);
+    for (id, ancho) in [("aqui", 10.0), ("alli", 30.0)] {
+        sh.rects.borrow_mut().push((id.into(), sillar_webapi::Rect { x: 1.0, y: 2.0, width: ancho, height: 5.0 }));
+    }
+    check(
+        &mut w,
+        r#"
+        const f = document.createElement('iframe'); document.body.appendChild(f);
+        window.cw = f.contentWindow;
+        const pon = (d, id) => { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); return e; };
+        window.aqui = pon(document, 'aqui'); window.alli = pon(cw.document, 'alli');
+        "#,
+    );
+    (w, sh)
+}
+
+#[test]
+fn los_observadores_miran_elementos_de_otro_documento_del_mismo_origen() {
+    // Aqui solo el reparto: el anfitrion de pruebas no da geometria a los documentos en blanco (la
+    // prueba con medidas esta en `sillar-engine`).
+    let (mut w, _sh) = con_marco();
+    check(
+        &mut w,
+        r#"
+        window.log = [];
+        const nota = (que, es, o, clase) => {
+            for (const e of es) assert(e instanceof clase, que + ' clase');
+            log.push(que + ':' + es.map(e => e.target.id).join(','));
+        };
+        for (const [mio, otro, win, nombre] of [[aqui, alli, window, 'fuera'], [alli, aqui, cw, 'dentro']]) {
+            const r = new win.ResizeObserver((es, o) => { assert(o === r, 'observador'); nota(nombre + ' ro', es, o, win.ResizeObserverEntry); });
+            r.observe(otro); r.observe(mio);
+            const i = new win.IntersectionObserver((es, o) => { assert(o === i, 'observador'); nota(nombre + ' io', es, o, win.IntersectionObserverEntry); });
+            i.observe(otro);
+            const quitado = new win.ResizeObserver(() => log.push(nombre + ' unobserve'));
+            quitado.observe(otro); quitado.unobserve(otro);
+            const suelto = new win.IntersectionObserver(() => log.push(nombre + ' disconnect'));
+            suelto.observe(otro); suelto.disconnect();
+        }
+        // La raiz de otro documento vale y no corta nada de este; la del mismo que el objetivo, si.
+        new IntersectionObserver(es => log.push('raiz ajena:' + es[0].isIntersecting + ' ' + es[0].rootBounds.width), { root: cw.document }).observe(aqui);
+        new IntersectionObserver(es => log.push('raiz de alli:' + es[0].isIntersecting), { root: cw.document.body }).observe(alli);
+        new IntersectionObserver(es => log.push('raiz de aqui:' + es[0].isIntersecting), { root: document }).observe(alli);
+        "#,
+    );
+    w.run_resize_observers();
+    w.run_intersection_observers();
+    check(
+        &mut w,
+        r#"
+        const esperado = ['dentro io:aqui', 'dentro ro:alli', 'dentro ro:aqui', 'fuera io:alli', 'fuera ro:alli', 'fuera ro:aqui',
+            'raiz ajena:false 0', 'raiz de alli:false', 'raiz de aqui:false'];
+        eq(log.slice().sort().join(' | '), esperado.join(' | '));
+        "#,
+    );
+}
+
+#[test]
+fn lo_que_recibe_un_elemento_acepta_el_de_otro_documento_del_mismo_origen() {
+    let (mut w, _sh) = con_marco();
+    check(
+        &mut w,
+        r#"
+        for (const C of [FocusEvent, MouseEvent, PointerEvent, DragEvent])
+            for (const r of [alli, cw, cw.document]) assert(new C('x', { relatedTarget: r }).relatedTarget === r, C.name);
+        const lienzo = cw.document.createElement('canvas'); lienzo.width = lienzo.height = 2;
+        const mio = document.createElement('canvas').getContext('2d');
+        assert(mio.createPattern(lienzo, 'repeat') !== null, 'patron');
+        mio.drawImage(lienzo, 0, 0);
+        for (const C of [ToggleEvent, CommandEvent]) assert(new C('x', { source: alli }).source === alli, C.name);
+        const boton = document.createElement('button'); boton.popoverTargetElement = alli; eq(boton.popoverTargetElement, null);
+        eq(new KeyframeEffect(alli, null).target, alli);
+        const e = new KeyframeEffect(null, null); e.target = alli; eq(e.target, alli);
+        const a = Element.prototype.animate.call(alli, { marginLeft: ['4px', '4px'] }, 1000);
+        eq(a.effect.target, alli);
+        eq(document.getAnimations().length, 0);
+        "#,
+    );
+    w.run_tasks(100);
+}
+
+#[test]
+fn nada_de_otro_origen_se_acepta() {
+    let (mut w, _sh) = con_marco();
+    assert!(w.lend_foreign_body_for_tests("ajeno"));
+    check(
+        &mut w,
+        r#"
+        const ro = new ResizeObserver(() => {}), io = new IntersectionObserver(() => {});
+        throws(() => ro.observe(ajeno), 'TypeError');
+        throws(() => io.observe(ajeno), 'TypeError');
+        throws(() => new IntersectionObserver(() => {}, { root: ajeno }), 'TypeError');
+        throws(() => new KeyframeEffect(ajeno, null), 'TypeError');
+        throws(() => Element.prototype.animate.call(ajeno, null), 'TypeError');
+        throws(() => new FocusEvent('x', { relatedTarget: ajeno }), 'TypeError');
+        throws(() => new MouseEvent('x', { relatedTarget: ajeno }), 'TypeError');
+        throws(() => new ToggleEvent('x', { source: ajeno }), 'TypeError');
+        throws(() => new CommandEvent('x', { source: ajeno }), 'TypeError');
+        throws(() => { document.createElement('button').popoverTargetElement = ajeno; }, 'TypeError');
+        throws(() => ro.unobserve(ajeno), 'TypeError');
+        const g = document.createElement('canvas').getContext('2d');
+        throws(() => g.drawImage(ajeno, 0, 0), 'TypeError');
+        throws(() => g.createPattern(ajeno, 'repeat'), 'TypeError');
+        "#,
+    );
+}
+
+#[test]
+fn quitar_el_marco_deja_de_observar_sin_errores() {
+    let (mut w, _sh) = con_marco();
+    check(
+        &mut w,
+        r#"
+        window.log = [];
+        // Uno de dentro mira lo de fuera, y uno de fuera lo de dentro; despues el marco se va.
+        for (const C of [cw.ResizeObserver, cw.IntersectionObserver]) new C(() => log.push('dentro')).observe(aqui);
+        window.ro = new ResizeObserver(() => log.push('fuera ro'));
+        window.io = new IntersectionObserver(() => log.push('fuera io'));
+        ro.observe(alli); io.observe(alli);
+        document.querySelector('iframe').remove();
+        "#,
+    );
+    w.run_resize_observers();
+    w.run_intersection_observers();
+    check(&mut w, "eq(log.join(), ''); ro.unobserve(aqui); ro.disconnect(); io.disconnect();");
+}

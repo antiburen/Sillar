@@ -20,6 +20,10 @@ pub struct ObsData {
     pub intersection: bool,
     pub targets: Vec<Target>,
     pub root: Option<NodeId>,
+    /// La raiz es de otro documento: lo de este nunca la corta.
+    pub far_root: bool,
+    /// Es el auxiliar en esta ventana de un observador de otra (ranura "for").
+    pub helper: bool,
     pub margin: [String; 4],
     pub scroll_margin: [String; 4],
     pub thresholds: Vec<f64>,

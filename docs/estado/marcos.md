@@ -384,8 +384,14 @@ No soportado o pendiente:
   documento. Las ventanas cerradas no reciben ni entregan nodos, y los métodos de una ventana ya no atienden objetos de
   una cerrada (ni al revés). `importNode` sí copia el nodo de otra ventana del mismo origen (con el valor y
   el estado de sus campos; las raíces shadow clonables no se copian de una ventana a otra). Sacar un marco del documento, aunque se vuelva a insertar enseguida, le da una ventana nueva.
-  Un `ResizeObserver` de una ventana acepta elementos del documento en blanco de un marco pero no los vigila (sin layout no
-  cambian de tamaño); si el elemento vuelve después a un documento con layout, no avisa. `IntersectionObserver` no los acepta.
+  `ResizeObserver` e `IntersectionObserver` miran también elementos (y aceptan raíces) de otro documento del mismo origen:
+  los mide un auxiliar en la ventana del elemento, en sus fotogramas, así que las entradas de documentos distintos llegan en
+  llamadas distintas; un elemento que después pasa a otro documento deja de vigilarse. También aceptan uno de otro
+  documento `relatedTarget`, `source` de `ToggleEvent` y `CommandEvent`, `popoverTargetElement`, `drawImage`,
+  `createPattern`, `texImage2D`, `createImageBitmap` y `KeyframeEffect` (`animate`): la animación es de la ventana que la
+  crea y se pinta en la del elemento, pero el `getAnimations` del elemento no la da, no sigue líneas de desplazamiento y en un
+  documento en blanco no se ve (allí tampoco las de sus propios scripts). **Falta** (Chrome los acepta): `TreeWalker.currentNode`,
+  `ScrollTimeline.source`, `ViewTimeline.subject` y `createMediaElementSource`.
   Los métodos y atributos de la plataforma sí aceptan como `this` objetos de su interfaz de la otra ventana (los atiende la
   ventana dueña del objeto), como en el estándar; sus argumentos tienen que ser de esa misma ventana. Aceptan además un nodo de
   otra del mismo origen `createTreeWalker`, `createNodeIterator`, `serializeToString`, `evaluate` (y el de sus expresiones),

@@ -2,7 +2,7 @@
 //! tiles (en bandas de filas repartidas entre hilos) solo las zonas danadas.
 
 use crate::blend::{self, blend_row, blend_solid, blend_solid_mask, composite_row, composite_row_steady, fill_row, mul_mask};
-use crate::border::{curved_regions, shade, side_groups, used_widths};
+use crate::border::{bevel, curved_regions, side_groups, used_widths};
 use crate::colrpaint::{ColorBitmap, ColorGlyphCache};
 use crate::filter::Graph;
 use crate::geom::{Color, IRect, Point, Rect, Transform};
@@ -766,8 +766,7 @@ impl Renderer {
                     ops.push(Op::Fill { bbox: geo_bbox(&g), geo: g, paint: PPaint::Solid(col.premul()) });
                 }
             };
-            let dark = shade(s.color, 0.5);
-            let light = s.color;
+            let (dark, light) = bevel(s.color);
             match s.style {
                 BorderStyle::Solid | BorderStyle::None | BorderStyle::Hidden => ring(ops, 0.0, 1.0, s.color),
                 BorderStyle::Double => {
