@@ -8482,11 +8482,18 @@ fn a_frame_out_of_view_is_not_a_hidden_document() {
         if !code.is_empty() {
             p.test_eval(page, code);
         }
-        // Lo que tarda en saberse donde queda cada marco.
-        pump(p, &mut seen, Duration::from_millis(600), |_, _| false);
-        seen.titles.clear();
-        p.test_eval(page, "document.title = 'preguntado'; ask()");
-        wait_title(p, &mut seen, &want);
+        // Lo que tarda en saberse donde queda cada marco no tiene plazo: se pregunta hasta que lo digan.
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            pump(p, &mut seen, Duration::from_millis(600), |_, _| false);
+            seen.titles.clear();
+            p.test_eval(page, "document.title = 'preguntado'; ask()");
+            let answered = pump_progress(p, &mut seen, page, Duration::from_secs(40), |_, s| s.title().contains("visto="));
+            if answered && seen.title().contains(&want) {
+                break;
+            }
+            assert!(answered && Instant::now() < end, "se esperaba {want:?}; titulos: {:?}; consola: {:#?}", seen.titles, p.console(page));
+        }
     };
     step(&mut p, "", told("visible", 0, [true, false, false, true, true, true]));
     step(&mut p, "scrollTo(0, 3000)", told("visible", 0, [false, true, false, true, true, true]));

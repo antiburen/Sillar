@@ -252,13 +252,23 @@ pub fn medir(raiz: &Path, s: &Suite, dir: &Path, claves: &[String], hilos: Optio
     {
         c.env("SILLAR_WPT_HILOS", n.to_string());
     }
+    // Cada archivo de esta lanza un navegador con sus procesos: no mas a la vez que procesadores.
+    if s.nombre == "wpt-browser"
+        && let Some(n) = std::env::var("SILLAR_WPT_HILOS").ok().and_then(|v| v.parse::<usize>().ok())
+    {
+        c.env("SILLAR_WPT_HILOS", n.min(std::thread::available_parallelism().map_or(4, |p| p.get())).to_string());
+    }
     let (ok, salida) = proceso::capturar(&mut c);
     let mut r = Tabla::new();
     for (k, v) in (s.leer)(&salida, claves) {
         r.insert((s.nombre.to_string(), k), v);
     }
     for (su, k, v) in leer_genericas(&salida) {
-        r.insert((su, k), v);
+        // Dos suites comparten arnes, y una copia puede traer tambien los archivos de la otra: lo que
+        // diga de otra suite no cuenta.
+        if su == s.nombre || !SUITES.iter().any(|o| o.nombre == su) {
+            r.insert((su, k), v);
+        }
     }
     (ok, r, salida)
 }

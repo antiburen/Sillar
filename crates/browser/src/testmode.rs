@@ -249,6 +249,8 @@ pub struct Runner {
     leave_log: Option<PathBuf>,
     /// `esperar_permiso`: hasta que la pestana tenga estas preguntas de permiso, o el tope.
     wait_permission: Option<(usize, Instant)>,
+    /// Hasta cuando se espera a que un lector vea lo que se le pide.
+    wait_reader: Option<Instant>,
     wait_storage: Option<(String, Instant)>,
     /// `esperar_desplazamiento`: el que el navegador tiene anotado de la entrada activa, y plazo.
     wait_scroll: Option<(f32, Instant)>,
@@ -337,6 +339,7 @@ impl Runner {
             wait_menu: None,
             leave_log: None,
             wait_permission: None,
+            wait_reader: None,
             wait_storage: None,
             wait_scroll: None,
             wait_form: None,
@@ -1795,9 +1798,16 @@ impl Runner {
                     let _ = std::fs::write(path, app.reader_dump(w));
                 }
                 "lector" => {
+                    // Lo que se acaba de abrir puede no estar pintado aun: se espera un poco a que este.
                     if !app.reader_ask(el, w, rest) {
+                        if now < *self.wait_reader.get_or_insert(now + Duration::from_secs(20)) {
+                            self.pc -= 1;
+                            self.wait_until = Some(now + Duration::from_millis(100));
+                            return false;
+                        }
                         log(&self.base, &format!("lector: no hay {rest}"));
                     }
+                    self.wait_reader = None;
                 }
                 "menu" => {
                     let mut report = String::new();

@@ -43,10 +43,14 @@ mod cost_tests {
         );
     }
 
-    /// La llamada de verdad: solo mira la red de este equipo.
+    /// La llamada de verdad: solo mira la red de este equipo. Puede no saberse (sin red, o en un
+    /// servidor sin perfiles de red); lo que conteste tiene que ser alguna de las marcas que existen.
     #[test]
     fn windows_contesta_el_coste() {
-        assert!(os::connection_cost().is_some());
+        const KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x1_0000 | 0x2_0000 | 0x4_0000 | 0x8_0000;
+        let cost = os::connection_cost();
+        assert!(cost.is_none_or(|c| c & !KNOWN == 0), "{cost:x?}");
+        assert_eq!(metered_connection(), cost.and_then(is_metered));
     }
 }
 

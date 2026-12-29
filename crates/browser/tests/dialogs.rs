@@ -364,7 +364,10 @@ fn a_background_tab_does_not_stop_to_ask() {
     .concat();
     let (open_after, log) = run("fondo", &script);
     assert_eq!(open_after, [true, true, false], "{log}");
-    assert_eq!(s.answers(), ["fondo/false/null", "tras_el_alert"]);
+    // Van por conexiones distintas: el servidor puede leerlas en cualquier orden.
+    let mut answers = s.answers();
+    answers.sort();
+    assert_eq!(answers, ["fondo/false/null", "tras_el_alert"]);
 }
 
 /// Un marco que no es del origen de la pestana pregunta como pagina incrustada, con su direccion o
