@@ -1259,6 +1259,11 @@ impl Processes {
         self.pages.get(&page).map(|p| p.console.iter().cloned().collect()).unwrap_or_default()
     }
 
+    /// Lo mismo, y lo olvida: para quien guarda su propio registro.
+    pub fn take_console(&mut self, page: PageId) -> Vec<String> {
+        self.pages.get_mut(&page).map(|p| p.console.drain(..).collect()).unwrap_or_default()
+    }
+
     /// «Abrir los PDF en Sillar»: lo guarda en `permissions` y lo dice a los renderers, que
     /// lo reflejan en `navigator.pdfViewerEnabled` y `navigator.plugins`.
     pub fn set_pdf_viewer(&mut self, permissions: &mut Vec<(String, u32)>, on: bool) {

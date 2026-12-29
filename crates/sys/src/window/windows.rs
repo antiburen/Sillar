@@ -1805,6 +1805,9 @@ impl Window {
 
     /// Muestra la ventana; con `activate = false` no quita el foco a nadie.
     pub fn show(&self, activate: bool) {
+        if super::headless() {
+            return;
+        }
         let cmd = match (activate, self.st.kind) {
             (true, Kind::Main) => SW_SHOW,
             (false, Kind::Main) => SW_SHOWNOACTIVATE,
@@ -1829,23 +1832,27 @@ impl Window {
     }
 
     fn show_state(&self, command: i32) {
+        if super::headless() {
+            return;
+        }
         // SAFETY: ventana valida.
         unsafe { (self.u().ShowWindow)(self.hwnd(), command) };
     }
 
     pub fn maximize(&self) {
-        // SAFETY: ventana valida.
-        unsafe { (self.u().ShowWindow)(self.hwnd(), SW_MAXIMIZE) };
+        self.show_state(SW_MAXIMIZE);
     }
 
     pub fn restore(&self) {
-        // SAFETY: ventana valida.
-        unsafe { (self.u().ShowWindow)(self.hwnd(), SW_RESTORE) };
+        self.show_state(SW_RESTORE);
     }
 
     /// La trae al primer plano (la saca de la barra de tareas si estaba minimizada). Windows solo
     /// lo permite si el proceso tiene el primer plano o se lo acaban de ceder.
     pub fn activate(&self) {
+        if super::headless() {
+            return;
+        }
         if self.is_minimized() {
             self.restore();
         }
@@ -2172,7 +2179,8 @@ impl Window {
 
     /// Pantalla completa en el monitor actual; al salir se restaura la posicion y el estado.
     pub fn set_fullscreen(&self, on: bool) {
-        if self.st.kind != Kind::Main || on == self.is_fullscreen() {
+        // Sin ventana tampoco: al volver, `SetWindowPlacement` la ensenaria.
+        if super::headless() || self.st.kind != Kind::Main || on == self.is_fullscreen() {
             return;
         }
         let u = self.u();

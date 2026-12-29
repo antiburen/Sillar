@@ -152,6 +152,8 @@ pub struct Shared {
     pub(crate) keeper: sillar_upgrade::Keeper,
     /// Las ventanas no se ven (el ensayo de una version nueva).
     hidden: bool,
+    /// Sin ventana (`--headless`, `mcp`): nada se descarga.
+    pub(crate) headless: bool,
     /// Origenes que ya hicieron su descarga automatica (sin gesto) desde el ultimo gesto del
     /// usuario hacia ellos, del perfil normal y del de incognito (por separado). Para todas las
     /// pestanas: las que abre una pagina no le dan descargas gratis de nuevo.
@@ -243,6 +245,8 @@ pub struct App {
     pub(crate) waiting: DownloadQueue,
     /// La ventana flotante de un video, si la hay.
     pub floating: Option<Box<crate::page_pip::Floating>>,
+    /// Quien maneja el navegador sin ventana.
+    session: Option<sillar_headless::Session>,
     /// La ventana flotante de documento (ver `page_docpip`), y la ultima que se cerro.
     pub doc_pip: Option<Box<crate::page_docpip::DocPip>>,
     pub(crate) doc_pip_gone: Option<u32>,
@@ -263,11 +267,11 @@ fn clear_cookies(client: &sillar_net::Client, filter: &sillar_net::ClearFilter) 
 
 /// Ejecuta la aplicacion. Devuelve el codigo de salida.
 pub fn run(opts: Options, started: Instant) -> i32 {
-    run_kept(opts, started, Default::default())
+    run_kept(opts, started, Default::default(), None)
 }
 
 /// [`run`] con lo del cambio de version de la copia instalada.
-pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::Keeper) -> i32 {
+pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::Keeper, session: Option<sillar_headless::Session>) -> i32 {
     if let Some(code) = crate::cmdline::without_profile(&opts) {
         return code;
     }
@@ -298,9 +302,13 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
         None => Profile::memory(),
     };
     let ui_lang = startup::set_languages(opts.lang, &profile.settings.permissions);
+    if opts.headless {
+        // Que no dependa de como este puesto el equipo.
+        profile.settings.theme = profile::THEME_LIGHT;
+    }
     // Las pruebas no tocan el registro del usuario.
     if let Some(d) = &profile_dir
-        && opts.test_script.is_none()
+        && !opts.unattended()
     {
         legacy::spawn_cleanup(d);
     }
@@ -335,7 +343,7 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
     procs.set_all_disk(crate::host::all_disk_setting(&profile.settings.permissions));
     // Sin saber donde lo apago el usuario, ninguna pagina ejecuta JavaScript hasta leer los ajustes.
     procs.scripts.enabled &= !profile.settings_unread();
-    let test = opts.test_script.is_some();
+    let test = opts.unattended();
     let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 4 << 20, 1 << 20);
     let s = Shared {
         counts: Counts::default(),
@@ -379,6 +387,7 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
         autofill: crate::autofill_ui::AutofillState::open(profile_dir.as_deref(), test),
         keeper,
         hidden: opts.hidden,
+        headless: opts.headless,
         idle_copy: (!test).then_some(crate::chrome::IDLE_COPY),
     };
     drop(patience);
@@ -386,6 +395,7 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
         leave_replay: false,
         waiting: DownloadQueue::default(),
         floating: None,
+        session: None,
         doc_pip: None,
         doc_pip_gone: None,
         next_ask: 0,
@@ -424,6 +434,10 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
     if app.windows.is_empty() {
         return 3;
     }
+    app.session = session.map(|mut s| {
+        s.start(app.s.waker.clone());
+        s
+    });
     let _ = el.set_timer(Duration::from_millis(250));
     if app.test.is_some() {
         let _ = el.set_timer(Duration::from_millis(40));
@@ -495,6 +509,10 @@ impl App {
                     self.windows[w].win.activate();
                 }
             }
+        }
+        if let Some(mut s) = self.session.take() {
+            s.tick(&mut crate::unattended::Adapter { app: self, el });
+            self.session = Some(s);
         }
         // Una vez por suceso, con todo lo que haya cambiado en el.
         self.s.procs.flush_joint_history();
@@ -840,6 +858,7 @@ impl App {
         let dark = self.s.dark();
         let (dw, dh) = self.s.window_size.unwrap_or((1200, 800));
         let n = self.windows.len() as i32;
+        let bare = self.s.headless.then_some((dw, dh));
         let attrs = WindowAttributes {
             title: s::APP_NAME.into(),
             size: (dw, dh),
@@ -870,6 +889,7 @@ impl App {
             None => win.scale_factor(),
         };
         let mut bw = BrowserWindow::new(win, incognito, scale, dark);
+        bw.bare = bare;
         bw.reader = crate::reader::Reader::attach(&bw.win, self.s.waker.clone());
         bw.settings_notice = self.s.profile.settings_unread();
         bw.update_notice = !incognito && self.s.notice_due();

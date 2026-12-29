@@ -46,6 +46,10 @@ impl App {
     /// reservado) o lo que elija el usuario si quiere que se le pregunte (`None` si cancela). Donde
     /// no hay selector va a la carpeta, con el aviso que hay que ensenar.
     pub(crate) fn download_path(&self, w: usize, name: &str) -> Option<(PathBuf, Option<&'static str>)> {
+        // Sin ventana no se descarga nada.
+        if self.s.headless {
+            return None;
+        }
         let dir = self.s.profile.download_dir(self.s.custom_profile);
         // Sin los ajustes no se sabe si queria que se le preguntara: se le pregunta.
         let ask = self.s.profile.settings.ask_download_location || self.s.profile.settings_unread();

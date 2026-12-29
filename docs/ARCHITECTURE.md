@@ -417,6 +417,9 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | updater | strings, sys, url, net, update | knowing that there is a new version: one anonymous signed check a day with its own network client; the installed copy downloads it and checks it, installing nothing; its state on disk and what the interface shows |
 | setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
 | upgrade | sys, setup, update | puts the downloaded version in place of the installed one and goes back if it does not start: verify, hold, trial run, one rename, start counter. Windows only |
+| mcp | codec | the MCP server over standard input and output: protocol, tools, limits; knows nothing of windows or pages |
+| omnibox | chrome-paint, host, net, profile, strings, url | what was typed in the address bar, local suggestions and how a URL is shown |
+| headless | host, image, mcp, net, protocol, strings, sys, url | running without a window (`docs/HEADLESS.md`): command line, temporary profile, what is done with a page; the application implements its `Shell` |
 | sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |
 

@@ -320,6 +320,8 @@ pub struct BrowserWindow {
     pub(crate) painted_scroll: f32,
     /// Una pagina ocupa toda la ventana (`requestFullscreen`).
     pub page_fullscreen: Option<PageFullscreen>,
+    /// Sin ventana a la vista: la pagina sola, de este tamano.
+    pub(crate) bare: Option<(u32, u32)>,
     /// Solo del modo de prueba: la ventana "esta" a pantalla completa sin estarlo de verdad, el
     /// tamano de pantalla que se simula (sin el, la ventana no cambia) y donde estaba antes.
     pub(crate) test_fullscreen: bool,
@@ -416,6 +418,7 @@ impl BrowserWindow {
             lent: Default::default(),
             painted_scroll: 0.0,
             page_fullscreen: None,
+            bare: None,
             test_fullscreen: false,
             test_screen: None,
             test_restore: None,
@@ -491,7 +494,7 @@ impl BrowserWindow {
     pub fn compute_layout(&mut self, bookmarks_bar: bool, home_button: bool, has_downloads: bool) {
         let s = self.scale;
         let (w, h) = (self.w as f32 / s, self.h as f32 / s);
-        let fullscreen = self.is_fullscreen() || self.page_fullscreen.is_some();
+        let fullscreen = self.bare.is_some() || self.is_fullscreen() || self.page_fullscreen.is_some();
         let mut l = Layout { w, h, fullscreen, ..Layout::default() };
         let tab_internal_ntp = self.tabs.get(self.active).is_some_and(|t| t.is_internal() == Some(Internal::NewTab));
         let show_bm = (bookmarks_bar || tab_internal_ntp) && !fullscreen;
@@ -510,8 +513,9 @@ impl BrowserWindow {
         // Contenido alineado a pixeles fisicos.
         let cy = (ctop * s).round() as i32;
         let ch = (self.h as i32 - cy).max(1) as u32;
-        l.content_px = (0, cy, self.w.max(1), ch);
-        l.content = Rect::new(0.0, cy as f32 / s, self.w as f32 / s, ch as f32 / s);
+        let (cw, ch) = self.bare.unwrap_or((self.w.max(1), ch));
+        l.content_px = (0, cy, cw, ch);
+        l.content = Rect::new(0.0, cy as f32 / s, cw as f32 / s, ch as f32 / s);
         // Botones del marco.
         for (i, r) in l.caption.iter_mut().enumerate() {
             *r = Rect::new(w - CAPTION_W * (3 - i) as f32, 0.0, CAPTION_W, CAPTION_H);

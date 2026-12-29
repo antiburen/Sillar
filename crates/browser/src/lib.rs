@@ -36,7 +36,7 @@ use sillar_instance as instance;
 mod leave;
 mod media_panel;
 mod notice;
-pub mod omnibox;
+pub use sillar_omnibox as omnibox;
 pub mod page_docpip;
 pub mod page_fullscreen;
 pub mod page_pip;
@@ -76,6 +76,7 @@ pub mod strings;
 pub mod testmode;
 mod tooltip;
 pub mod ui;
+mod unattended;
 mod unread;
 
 /// Punto de entrada del ejecutable: si es un renderer lanzado por el navegador, ejecuta el
@@ -95,6 +96,10 @@ pub fn main_entry() {
     // Donde un argumento son bytes cualesquiera (un nombre de archivo), `args` entraria en panico.
     #[cfg(unix)]
     let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    // `--headless`, `mcp`, `--version` y `--help`: antes de instalar, actualizar o buscar uno abierto.
+    if let Some(code) = sillar_headless::main(&args, sillar_upgrade::program_version(), |launch| unattended::run(launch, started)) {
+        std::process::exit(code);
+    }
     // Instalar o desinstalar: lo piden el primer argumento o el nombre del ejecutable.
     #[cfg(windows)]
     if let Some(code) = sillar_setup::run_if_asked(&args, sillar_upgrade::program_version(), profile::default_dir(), &instance::in_use) {
@@ -129,7 +134,7 @@ pub fn main_entry() {
     };
     #[cfg(not(windows))]
     let keeper = sillar_upgrade::Keeper::default();
-    std::process::exit(app::run_kept(opts, started, keeper));
+    std::process::exit(app::run_kept(opts, started, keeper, None));
 }
 
 #[cfg(test)]

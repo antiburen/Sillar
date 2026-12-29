@@ -1,0 +1,18 @@
+[package]
+name = "sillar-omnibox"
+description = "Barra de direcciones sin ventana: que es lo escrito, sugerencias locales y como se ensena una URL"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-chrome-paint.workspace = true
+sillar-host.workspace = true
+sillar-net.workspace = true
+sillar-profile.workspace = true
+sillar-strings.workspace = true
+sillar-url.workspace = true
+
+[lints]
+workspace = true

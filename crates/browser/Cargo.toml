@@ -9,6 +9,8 @@ license.workspace = true
 [dependencies]
 sillar-devices.workspace = true
 sillar-instance.workspace = true
+sillar-headless.workspace = true
+sillar-omnibox.workspace = true
 sillar-drag.workspace = true
 sillar-sys.workspace = true
 sillar-chrome-a11y.workspace = true
@@ -47,6 +49,7 @@ ensayo = ["sillar-setup/ensayo", "sillar-updater/ensayo", "sillar-upgrade/ensayo
 pruebas = ["sillar-renderer/pruebas", "sillar-host/pruebas", "sillar-captureproc/pruebas", "sillar-devices/pruebas", "sillar-drag/pruebas", "sillar-updater/pruebas", "sillar-upgrade/pruebas"]
 
 [dev-dependencies]
+sillar-mcp.workspace = true
 sillar-codec.workspace = true
 sillar-cache-wire.workspace = true
 sillar-idb.workspace = true

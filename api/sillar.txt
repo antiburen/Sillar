@@ -64,6 +64,7 @@ MenuItem:: fn icon(mut self, i: Icon) -> MenuItem
 MenuItem:: fn new(label: &str, accel: &str, cmd: Cmd) -> MenuItem
 MenuItem:: fn sep() -> MenuItem
 Options:: fn effective_client_hints(&self) -> Option<crate::identity::ClientHints>
+Options:: fn unattended(&self) -> bool
 PageUi:: fn field(&mut self) -> &mut TextEdit
 Runner:: fn cut_short(&self) -> bool
 Runner:: fn exhausted(&self) -> bool
@@ -180,20 +181,17 @@ app::nav: ErrorKind::HttpWarning
 app::nav: ErrorKind::Net { code: &'static str, message: String }
 app::nav: ErrorKind::Resubmit
 app::nav: ErrorKind::Unsupported(String)
-app::nav: Input::Search(String)
-app::nav: Input::Url(Url)
 app::nav: const MAX_DOCUMENT: u64
 app::nav: enum AppMsg
 app::nav: enum Decision
 app::nav: enum ErrorKind
-app::nav: enum Input
-app::nav: fn classify(text: &str) -> Option<Input>
 app::nav: fn error_kind(e: &NetError, url: &Url, hsts: bool) -> ErrorKind
 app::nav: fn finish_download(part: &std::path::Path, path: &std::path::Path) -> std::io::Result<PathBuf>
 app::nav: fn reserve_download_path(dir: &std::path::Path, name: &str) -> std::io::Result<PathBuf>
 app::nav: fn spawn(fetch: Fetch, inbox: Arc<Inbox<AppMsg>>, in_flight: InFlight, tab: u64, nav: u64) -> mpsc::Sender<Decision>
 app::nav: fn spawn_resume(fetch: Fetch, inbox: Arc<Inbox<AppMsg>>, id: u64, path: PathBuf, offset: u64)
 app::nav: type InFlight = Arc<AtomicUsize>
+app::nav: use sillar_omnibox::{Input, classify}
 app::tab: Cached.address_space: sillar_net::AddressSpace
 app::tab: Cached.at: Instant
 app::tab: Cached.confirmed: bool
@@ -548,6 +546,7 @@ cmdline: Options.gpu_crash_window: Option<Duration>
 cmdline: Options.gpu_start_cpu: Option<Duration>
 cmdline: Options.gpu_test: Option<String>
 cmdline: Options.handoff_in_test: bool
+cmdline: Options.headless: bool
 cmdline: Options.hidden: bool
 cmdline: Options.incognito: bool
 cmdline: Options.input_hang_timeout: Option<Duration>
@@ -786,7 +785,6 @@ mod commands
 mod history
 mod identity
 mod media
-mod omnibox
 mod page_docpip
 mod page_fullscreen
 mod page_pip
@@ -794,27 +792,6 @@ mod page_pointer
 mod strings
 mod testmode
 mod ui
-omnibox: Omnibox.edit: TextEdit
-omnibox: Omnibox.focused: bool
-omnibox: Omnibox.popup: bool
-omnibox: Omnibox.selected: usize
-omnibox: Omnibox.suggestions: Vec<Suggestion>
-omnibox: Omnibox.typed: String
-omnibox: SugKind::Bookmark
-omnibox: SugKind::History
-omnibox: SugKind::Search
-omnibox: SugKind::Url
-omnibox: Suggestion.detail: String
-omnibox: Suggestion.fill: String
-omnibox: Suggestion.kind: SugKind
-omnibox: Suggestion.text: String
-omnibox: Suggestion.url: String
-omnibox: enum SugKind
-omnibox: fn display_url(u: &Url) -> String
-omnibox: fn inline_completion(typed: &str, sug: &Suggestion) -> Option<String>
-omnibox: fn suggest(text: &str, profile: &Profile, incognito: bool) -> Vec<Suggestion>
-omnibox: struct Omnibox
-omnibox: struct Suggestion
 page_docpip: Button::Back
 page_docpip: Button::Close
 page_docpip: DocPip.win: Window
@@ -858,6 +835,7 @@ use sillar_host::abandon
 use sillar_host::host
 use sillar_host::idb
 use sillar_host::inbox
+use sillar_omnibox as omnibox
 use sillar_profile::downloads
 use sillar_profile::locale
 use sillar_profile::passwords

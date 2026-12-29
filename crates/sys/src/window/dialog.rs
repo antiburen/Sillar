@@ -81,6 +81,9 @@ pub fn message(title: &str, text: &str, buttons: Buttons) -> bool {
         Buttons::Question => MB_ICONQUESTION | 0x4,
         Buttons::Info => MB_ICONINFORMATION,
     };
+    if crate::window::headless() {
+        return false;
+    }
     let Ok(u) = User32::get() else { return false };
     let (text, title) = (zstr(text), zstr(title));
     // SAFETY: cadenas terminadas en NUL que viven durante la llamada.
@@ -380,6 +383,9 @@ impl FileDialog {
     }
 
     fn show_over(&self, hwnd: HWND) -> io::Result<Vec<PathBuf>> {
+        if crate::window::headless() {
+            return Ok(Vec::new());
+        }
         // SAFETY: firma de IModalWindow::Show.
         let hr = unsafe { self.dlg.method::<HrPtr>(SHOW)(self.dlg.0, hwnd) };
         if hr == HR_CANCELLED {

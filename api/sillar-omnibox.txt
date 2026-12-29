@@ -1,0 +1,27 @@
+# Interfaz publica de sillar-omnibox (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Input::Search(String)
+Input::Url(Url)
+Omnibox.edit: TextEdit
+Omnibox.focused: bool
+Omnibox.popup: bool
+Omnibox.selected: usize
+Omnibox.suggestions: Vec<Suggestion>
+Omnibox.typed: String
+SugKind::Bookmark
+SugKind::History
+SugKind::Search
+SugKind::Url
+Suggestion.detail: String
+Suggestion.fill: String
+Suggestion.kind: SugKind
+Suggestion.text: String
+Suggestion.url: String
+enum Input
+enum SugKind
+fn classify(text: &str) -> Option<Input>
+fn display_url(u: &Url) -> String
+fn explicit_url(t: &str) -> Option<Url>
+fn inline_completion(typed: &str, sug: &Suggestion) -> Option<String>
+fn suggest(text: &str, profile: &Profile, incognito: bool) -> Vec<Suggestion>
+struct Omnibox
+struct Suggestion

@@ -31,6 +31,7 @@ mod container;
 pub mod deflate;
 mod huff;
 mod inflate;
+pub mod json;
 mod window;
 mod zstd;
 
