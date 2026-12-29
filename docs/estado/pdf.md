@@ -47,6 +47,16 @@ Fases:
     máscaras suaves de luminosidad y de alfa (se rasterizan aparte).
   - Sombreados 1 a 7 (`sh` y patrones): axiales y radiales como degradados de `sillar-gfx`, de función como
     imagen y mallas como polígonos planos; patrones de teselas, pintados una vez y repetidos.
+  - Texto compuesto (`Type0`, `composite.rs` y `cmap.rs`): `Identity-H/V`, CMaps incrustados (con
+    `usecmap` de `Identity`), los predefinidos `Uni*-UCS2/UTF8/UTF16/UTF32-H/V`, `ToUnicode`,
+    `CIDFontType2` con `CIDToGIDMap`, `CIDFontType0` con CFF por CID (también dentro de OpenType; de
+    `FDArray` se usa la matriz del primer diccionario), `W`/`DW`, escritura vertical con `W2`/`DW2`. Sin
+    programa incrustado se pinta con letras del sistema por el carácter (con reserva por colección para
+    ideogramas y por carácter que falte).
+  - Type1 incrustada (`type1.rs`, `/FontFile`): `eexec` y charstrings, `Subrs`, flex, `seac`,
+    `hsbw`/`sbw`, `callothersubr`, codificación propia y `Differences`, `FontMatrix`. Topes: 20 000
+    operaciones y 10 niveles por glifo; 8192 glifos distintos y 2^20 puntos guardados por fuente. Medido con el
+    corpus de pdf.js (primera página de 1 115 documentos): con texto propio pintado pasan de 483 a 682.
   - Texto: modos de pintura 0 a 7 (el recorte con glifos de contorno), `Tc`, `Tw`, `Tz`, `TL`, `Ts` y
     `TJ`; fuentes Type3, TrueType y CFF incrustadas (el CFF desnudo se envuelve en un sfnt mínimo) y las 14
     estándar y no incrustadas sustituidas por fuentes del sistema (Arial, Times New Roman, Courier New,
@@ -126,7 +136,7 @@ Fases:
     `pdfViewerEnabled` es false. Activado, se anuncian como Chrome: «PDF Viewer», «Chrome PDF Viewer»,
     «Chromium PDF Viewer», «Microsoft Edge PDF Viewer» y «WebKit built-in PDF», cada uno con
     `application/pdf` y `text/pdf` (`crates/webapi/src/plugins.rs`).
-- F4: Type1, Type0/CID y CMaps, ToUnicode, búsqueda, selección, copia y enlaces.
+- F4: búsqueda, selección, copia y enlaces (Type1, Type0/CID, CMaps y `ToUnicode` para pintar, hechos).
   Apuntado para F4: con cifrado parcial (`/Identity` en `/StmF` o `/StrF`, `/StrF` distinto de `/StmF`,
   ataques tipo PDFex), lo que llega sin cifrar no podrá disparar enlaces, formularios ni envíos.
 - F5: impresión (diálogo del sistema) e índice. Revisión de seguridad al final.
@@ -134,7 +144,10 @@ Fases:
 No soportado o pendiente:
 - Todo lo de F4 y F5. Del visor: contraseñas, rotar, modo de dos páginas, miniaturas, texto
   seleccionable, búsqueda (F4) e impresión (F5); los fragmentos `#page=` y `#zoom=` se ignoran.
-- Pintura: Type1 incrustada y Type0/CID (F4: hasta entonces su texto no se pinta); acentos por `seac` en
+- Pintura: los CMaps predefinidos que necesitan las colecciones de Adobe (`90ms-RKSJ`, `EUC`, `GBK-EUC`,
+  `GBpc-EUC`, `ETen-B5`, `HKscs`, `KSCms-UHC` y el resto que no es `Identity` ni `Uni*`) solo se leen si la
+  fuente trae `ToUnicode`; sin incrustar y sin `ToUnicode`, una fuente `Identity` no se pinta (no se sabe qué
+  carácter es cada CID); acentos por `seac` en
   CFF (falta en `sillar-text`); los glifos Type3 no recortan en los modos 4 a 7; el trazo con patrón pinta
   color liso; los radiales sin `/Extend` de círculos no concéntricos son aproximados; JPX, JBIG2 y CCITT se
   ven como un hueco gris; CMYK y espacios ICC sin gestión de color (v2); sin sobreimpresión ni grupos
@@ -145,7 +158,7 @@ No soportado o pendiente:
 - JavaScript de PDF: fuera de la v1, sin decidir para después. Punto de extensión apuntado: las acciones
   `/JS` y los `/AA` de documento, página y campos se reconocerán en F4 al leer acciones y se ignorarán;
   si un día se ejecutan, será en un realm propio sin acceso al DOM de ninguna página, como hace Chrome.
-- Formularios rellenables, JBIG2, CCITT, JPX, CMaps CJK predefinidos, carga por rangos y color ICC (v2).
+- Formularios rellenables, JBIG2, CCITT, JPX, CMaps CJK de las colecciones de Adobe, carga por rangos y color ICC (v2).
 
 Pruebas: `cargo test -p sillar-pdf`; el visor, `cargo test -p sillar-renderer --lib pdf_view`, y de extremo a
 extremo, `cargo test -p sillar --test frames pdf_` (marco con su proceso, pintura, descarga y ajuste). Corpus externo: el de pdf.js (`test/pdfs`, Apache 2.0), versión fijada en
