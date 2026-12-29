@@ -523,6 +523,11 @@ GPU process: one sillar_webgl_gpu::Server per context, on the same device and th
     hole. What the page paints over the canvas stays on top. If there is no solid color below (a gradient, an image,
     text, a video), the hole is not opened and the canvas is painted into the page as before; it tries again after a
     while that doubles with each consecutive rejection (from 60 to 3840 tasks), because the page can change.
+  - What a draw costs: a map makes about 600 draws per frame, so nothing is created or uploaded again unless it
+    changed. Target views stay with their texture, small constant buffers are written only when their bytes differ,
+    `bufferSubData` uploads only its range, and attributes that Direct3D cannot read (three components of 8 or 16
+    bits) are converted once and kept next to their buffer (at most four times its size). Measured with
+    `cargo run --release -p sillar-webgl-gpu --example dibujos` (RTX 2060, busy machine): from 43 to 5 us per draw.
   - Transferred canvas (`transferControlToOffscreen`), also from a worker: the same layer. The drawing thread
     snapshots and tells the thread of the `<canvas>` which context to show (only when that or the size changes: the
     page is not repainted per frame and no pixels are read). If the hole cannot be opened (or for a view transition or

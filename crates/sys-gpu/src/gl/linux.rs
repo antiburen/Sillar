@@ -34,8 +34,10 @@ impl Texture {
 /// Vista para muestrear.
 pub struct Srv(Never);
 /// Vista de destino de color.
+#[derive(Clone)]
 pub struct Rtv(Never);
 /// Vista de profundidad y plantilla.
+#[derive(Clone)]
 pub struct Dsv(Never);
 pub struct VertexShader(Never);
 pub struct PixelShader(Never);
@@ -67,6 +69,10 @@ impl Device {
     }
 
     pub fn buffer(&self, _size: u32, _kind: BufferKind) -> io::Result<Buffer> {
+        match self.never {}
+    }
+
+    pub fn buffer_with(&self, _data: &[u8], _kind: BufferKind) -> io::Result<Buffer> {
         match self.never {}
     }
 
