@@ -189,6 +189,10 @@ impl Browser {
                     }
                     None => (0, String::new()),
                 };
+                // Con scripts, sin nada en curso ni nada que les pueda llegar.
+                if fetches == 0 && last != probe && probe.starts_with("complete") && probe.ends_with("|1") && self.next_task() == "rest" {
+                    return Ok(());
+                }
                 let still = fetches == 0 && probe == last && (probe.is_empty() || probe.starts_with("complete"));
                 let now = Instant::now();
                 let before = seen_at.replace(now).unwrap_or(now);
@@ -229,8 +233,14 @@ impl Browser {
 
     /// Los scripts de la pagina no tienen nada que hacer pronto.
     fn nothing_ahead(&mut self) -> bool {
+        let next = self.next_task();
+        next == "none" || next == "rest" || next.parse::<u64>().is_ok_and(|ms| ms > AHEAD)
+    }
+
+    /// Lo que contesta el motor a [`sillar_protocol::limits::NEXT_TASK`]; vacio, si no contesta.
+    fn next_task(&mut self) -> String {
         let next = self.run(sillar_protocol::limits::NEXT_TASK.to_string(), Duration::from_secs(3));
-        next.is_ok_and(|n| n.is_ok_and(|n| n == "none" || n.parse::<u64>().is_ok_and(|ms| ms > AHEAD)))
+        next.ok().and_then(Result::ok).unwrap_or_default()
     }
 
     /// La direccion que se pide, comprobada. Nunca se busca lo que no lo parezca.

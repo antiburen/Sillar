@@ -304,7 +304,7 @@ pub(crate) fn rsa_fits_here(cx: &Cx, bits: usize) -> bool {
 }
 
 /// Hay operaciones de esta ventana esperando en otros hilos o su turno.
-fn busy(cx: &Cx) -> bool {
+pub(crate) fn busy(cx: &Cx) -> bool {
     cx.crypto.borrow().as_ref().and_then(|b| b.downcast_ref::<Jobs>()).is_some_and(|j| !j.order.is_empty())
 }
 

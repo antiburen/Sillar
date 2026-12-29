@@ -620,6 +620,11 @@ pub fn ready(cx: &Cx) -> bool {
     crate::jobs::ready(cx)
 }
 
+/// Queda algo pedido sin entregar.
+pub fn busy(cx: &Cx) -> bool {
+    crate::jobs::busy(cx)
+}
+
 /// Miembro de `CryptoKey` (`this` debe ser una).
 fn this_key(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Arc<c::Key>> {
     key_of(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))

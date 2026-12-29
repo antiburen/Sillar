@@ -5,6 +5,7 @@ Emitted:: fn page(&self) -> u32
 Page:: fn accessibility_changes(&mut self, memory: &mut sillar_engine_a11y::Memory) -> Vec<sillar_a11y::Change>
 Page:: fn accessibility_tree(&mut self) -> Vec<sillar_a11y::Change>
 Page:: fn allow_autoplay(&mut self)
+Page:: fn at_rest(&self) -> bool
 Page:: fn autofill(&mut self, host: &mut dyn Host, field: u32, values: &[(crate::autofill::Role, String)]) -> usize
 Page:: fn before_unload(&mut self, host: &mut dyn Host) -> bool
 Page:: fn body_timing(&mut self, id: RequestId, b: sillar_webapi::BodyTiming)

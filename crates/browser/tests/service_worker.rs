@@ -2541,6 +2541,7 @@ fn an_origin_without_documents_or_threads_leaves_memory() {
     let (port, _) = server();
     let dir = profile_dir("memoria");
     let (mine, other) = (format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"));
+    llave::open();
     let mut t = Tabs::new(Some(quick_idle()));
     t.p.open_service_workers(&dir, true);
     let n = net(false);

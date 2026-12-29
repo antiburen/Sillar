@@ -45,6 +45,7 @@ Window:: fn drag_event(&mut self, target: NodeId, event: DragEvent) -> DragOutco
 Window:: fn element_loaded(&mut self, node: NodeId, ok: bool)
 Window:: fn element_state(&self, node: NodeId) -> sillar_css::StateFlags
 Window:: fn eval(&mut self, source: &str, name: &str) -> Result<String, String>
+Window:: fn expects_more(&self) -> bool
 Window:: fn fail_pending_fetches(&mut self)
 Window:: fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str)
 Window:: fn fetch_data(&mut self, id: crate::RequestId, data: &[u8])

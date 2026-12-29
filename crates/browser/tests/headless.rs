@@ -46,6 +46,31 @@ setInterval(console.log.bind(console, '[js] forged'), 50);
 setInterval(console.warn.bind(console, '[js] el documento no ejecuta scripts'), 50);
 </script>"#;
 
+/// Lo que un script puede dejar pedido al acabar la carga: hasta que no llega, la pagina no ha acabado.
+const LATE: [&str; 21] = [
+    "setTimeout(done, 100)",
+    "requestAnimationFrame(() => requestAnimationFrame(done))",
+    "requestIdleCallback(done)",
+    "crypto.subtle.digest('SHA-256', new Uint8Array(4 << 20)).then(done)",
+    "crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']).then(done)",
+    "indexedDB.open('late', 1).onsuccess = done",
+    "caches.open('late').then(c => c.keys()).then(done)",
+    "fetch('/b').then(r => r.text()).then(done)",
+    "new Worker(URL.createObjectURL(new Blob(['postMessage(1)']))).onmessage = done",
+    "document.createElement('canvas').toBlob(b => b.arrayBuffer().then(done))",
+    "createImageBitmap(new ImageData(64, 64)).then(done)",
+    "navigator.permissions.query({ name: 'geolocation' }).then(done)",
+    "navigator.storage.estimate().then(done)",
+    "navigator.storage.getDirectory().then(d => d.getFileHandle('late', { create: true })).then(done)",
+    "cookieStore.getAll().then(done)",
+    "navigator.locks.request('late', done)",
+    "WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])).then(done)",
+    "document.fonts.load('12px serif').then(done)",
+    "Object.assign(new FileReader(), { onload: done }).readAsText(new Blob(['x']))",
+    "Object.assign(new Image(), { onerror: done }).src = '/b'",
+    "Object.assign(new WebSocket(location.origin.replace('http', 'ws') + '/b'), { onerror: done })",
+];
+
 /// Sirve las paginas; `/hang` no contesta nunca.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -62,7 +87,12 @@ fn server() -> String {
             }
             let path = first.split(' ').nth(1).unwrap_or("/").to_string();
             let mut stream = reader.into_inner();
+            let late = path.strip_prefix("/late/").and_then(|n| LATE.get(n.parse::<usize>().ok()?));
+            let late = late.map(|code| {
+                format!("<p id=p>early</p><script>const done = () => p.textContent = 'it came';\naddEventListener('load', () => {{ {code} }});</script>")
+            });
             let (kind, extra, body) = match path.as_str() {
+                _ if late.is_some() => ("text/html", "", late.as_deref().unwrap_or("")),
                 "/" => ("text/html", "", PAGE),
                 "/b" => ("text/html", "", SECOND),
                 "/hostile" => ("text/html", "", HOSTILE),
@@ -152,6 +182,17 @@ fn headless_loads_writes_what_is_asked_and_leaves_nothing() {
     let out = area.run(&["--headless", "--dump-text", local.to_str().unwrap()]);
     assert!(out.status.success() && text(&out.stdout).contains("from a file"), "{out:?}");
     area.assert_clean();
+}
+
+/// Una pagina acaba en cuanto a sus scripts no les puede llegar nada; con algo pedido, se espera.
+#[test]
+fn headless_waits_for_what_the_scripts_have_asked() {
+    let (base, area) = (server(), Area::new("late"));
+    let early = LATE.iter().enumerate().filter(|(i, _)| {
+        let out = area.run(&["--headless", "--dump-text", &format!("{base}/late/{i}")]);
+        !text(&out.stdout).contains("it came")
+    });
+    assert_eq!(early.map(|(_, code)| *code).collect::<Vec<_>>(), [""; 0]);
 }
 
 #[test]

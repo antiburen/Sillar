@@ -1211,6 +1211,13 @@ impl Page {
         s.window.next_wakeup().map(|ms| s.instant(ms))
     }
 
+    /// Cargado y sin nada a medias: ni temporizadores ni nada pedido que pueda llegarle (red, bases de
+    /// datos, workers, sonido...). Hasta que alguien lo toque, sus scripts no vuelven a correr.
+    pub fn at_rest(&self) -> bool {
+        let waits = |d: &Doc| d.dom.script().is_some_and(|s| s.window.expects_more());
+        self.timer_due().is_none() && self.doc.as_ref().is_some_and(|d| d.can_freeze() && !waits(d))
+    }
+
     pub fn set_visible(&mut self, host: &mut dyn Host, visible: bool) {
         self.set_visibility(host, visible, !visible);
     }

@@ -1310,6 +1310,16 @@ impl Window {
             crate::webgl::flush(&self.cx, rt);
         }
     }
+    /// Sus scripts han pedido algo que no es de la red ni un temporizador: un fotograma, un rato libre o
+    /// cifrado en otro hilo.
+    pub fn expects_more(&self) -> bool {
+        let busy = |cx: &Cx| crate::subtle::busy(cx);
+        self.wants_animation_frame()
+            || self.wants_render_step()
+            || self.wants_idle()
+            || busy(&self.cx)
+            || crate::blank::descendants(&self.cx).iter().any(|c| busy(&c.cx))
+    }
     /// Hay callbacks de `requestIdleCallback` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_idle(&self) -> bool {
         let wants = |cx: &Cx| !cx.page.borrow().ev.idle.is_empty();
