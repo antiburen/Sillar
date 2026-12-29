@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 const MAX_OUTPUT: usize = 8 << 20;
 /// Cuanto se espera a lo que se evalua.
 const EVAL_PATIENCE: Duration = Duration::from_secs(20);
-/// Sin peticiones ni cambios durante esto, la pagina ha acabado; tras pulsar o teclear, con menos.
-const QUIET: Duration = Duration::from_millis(300);
+/// Sin peticiones ni cambios durante esto, una pagina con scripts ha acabado; tras pulsar o teclear,
+/// con menos. La que no tiene nada que la cambie acaba al cargar.
+const QUIET: Duration = Duration::from_millis(150);
 const ACTION_QUIET: Duration = Duration::from_millis(120);
 /// Una pagina que nunca se queda quieta se da por acabada esto despues de cargar.
 const SETTLE_CAP: Duration = Duration::from_secs(3);
@@ -176,6 +177,9 @@ impl Browser {
                 };
                 let still = fetches == 0 && probe == last && (probe.is_empty() || probe.starts_with("complete"));
                 last = probe;
+                if fetches == 0 && last.starts_with("complete") && last.ends_with("|0") {
+                    return Ok(());
+                }
                 if still {
                     if quiet.get_or_insert_with(Instant::now).elapsed() >= quiet_for {
                         return Ok(());
@@ -193,7 +197,7 @@ impl Browser {
                     None => Err(format!("timed out after {} ms waiting for the page to load", max.as_millis())),
                 };
             }
-            pause(20);
+            pause(5);
         }
     }
 
@@ -432,7 +436,7 @@ impl Browser {
             })?;
             match frame {
                 Some(f) if f == last => {
-                    if same.elapsed() >= Duration::from_millis(100) {
+                    if same.elapsed() >= Duration::from_millis(50) {
                         break;
                     }
                 }
@@ -443,7 +447,7 @@ impl Browser {
             if start.elapsed() > Duration::from_secs(if last == 0 { 10 } else { 1 }) {
                 break;
             }
-            pause(20);
+            pause(5);
         }
         let got = self.remote.ui(move |s| {
             let size = s.procs().content(page).map(|c| (c.width, c.height));

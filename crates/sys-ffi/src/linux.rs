@@ -181,6 +181,7 @@ unsafe extern "C" {
     /// Devuelve el numero de error, no -1.
     pub fn clock_getcpuclockid(pid: c_int, clock: *mut c_int) -> c_int;
     pub safe fn gettid() -> c_int;
+    pub safe fn dup2(from: c_int, to: c_int) -> c_int;
     pub safe fn sysconf(name: c_int) -> c_long;
     pub safe fn getpriority(which: c_int, who: c_uint) -> c_int;
     pub safe fn setpriority(which: c_int, who: c_uint, nice: c_int) -> c_int;

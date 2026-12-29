@@ -4,7 +4,7 @@ Sillar can run without a window: to capture or dump one page from the command li
 [MCP](https://modelcontextprotocol.io) server that lets a model drive the browser. It is the same browser, with the
 same isolated processes; no window is shown, nothing takes the keyboard focus and no sound is played.
 
-Windows only for now.
+It works on Windows and on Linux, where it needs no display server.
 
 ## One page from the command line
 

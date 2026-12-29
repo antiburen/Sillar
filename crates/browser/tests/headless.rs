@@ -1,7 +1,6 @@
 //! `sillar --headless` y `sillar mcp` de extremo a extremo: el ejecutable de verdad, por tuberias,
 //! contra un servidor en 127.0.0.1, con su carpeta de usuario y de temporales propias.
-//! En Linux las ventanas piden compositor, que de momento no se quita aqui.
-#![cfg(windows)]
+//! En Linux necesita, como las demas que cargan paginas, que el sistema deje aislar al navegador.
 #![forbid(unsafe_code)]
 
 use sillar_mcp::json::{self, Json};
@@ -99,7 +98,11 @@ impl Area {
     fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_sillar"));
         c.args(args).current_dir(self.0.join("work"));
-        c.env("USERPROFILE", self.0.join("user")).env("TEMP", self.0.join("tmp")).env("TMP", self.0.join("tmp"));
+        c.env("USERPROFILE", self.0.join("user"))
+            .env("HOME", self.0.join("user"))
+            .env("TMPDIR", self.0.join("tmp"))
+            .env("TEMP", self.0.join("tmp"))
+            .env("TMP", self.0.join("tmp"));
         c
     }
 
@@ -275,12 +278,40 @@ fn reference(snapshot: &str, what: &str) -> String {
     line.split_once("[ref=").unwrap().1.split_once(']').unwrap().0.to_string()
 }
 
+/// Los procesos hijos de `parent`.
+#[cfg(windows)]
+fn children_of(parent: u32) -> Vec<u32> {
+    processes(&format!("ParentProcessId={parent}"))
+}
+
+/// Los de `pids` que siguen vivos.
+#[cfg(windows)]
+fn still_alive(pids: &[u32]) -> Vec<u32> {
+    processes(&pids.iter().map(|p| format!("ProcessId={p}")).collect::<Vec<_>>().join(" OR "))
+}
+
+#[cfg(windows)]
 #[expect(clippy::disallowed_methods, reason = "la prueba pregunta por los procesos: no hay renderizador que herede nada")]
 fn processes(filter: &str) -> Vec<u32> {
     let script = format!("Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ $_.ProcessId }}");
     let out = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     text(&out.stdout).split_whitespace().filter_map(|p| p.parse().ok()).collect()
+}
+
+#[cfg(target_os = "linux")]
+fn children_of(parent: u32) -> Vec<u32> {
+    let tasks = std::fs::read_dir(format!("/proc/{parent}/task")).unwrap().flatten();
+    let lists = tasks.map(|t| std::fs::read_to_string(t.path().join("children")).unwrap_or_default());
+    lists.flat_map(|l| l.split_whitespace().filter_map(|p| p.parse().ok()).collect::<Vec<u32>>()).collect()
+}
+
+/// Un proceso muerto que nadie ha recogido aun no cuenta.
+#[cfg(target_os = "linux")]
+fn still_alive(pids: &[u32]) -> Vec<u32> {
+    let runs =
+        |p: &&u32| std::fs::read_to_string(format!("/proc/{p}/stat")).is_ok_and(|s| !s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')));
+    pids.iter().filter(runs).copied().collect()
 }
 
 #[test]
@@ -330,7 +361,7 @@ fn every_mcp_tool_works_on_a_real_page() {
     mcp.ok("wait_for", r#"{"text":"left full screen"}"#);
     // Sin ventanas a la vista y con sus procesos de siempre.
     assert_eq!(sillar_sys::window::visible_window_titles(&["Cabeza-sin-ventana"]).unwrap(), [] as [String; 0]);
-    let children = processes(&format!("ParentProcessId={}", mcp.child.id()));
+    let children = children_of(mcp.child.id());
     assert!(!children.is_empty());
 
     // Permisos: que no, sin preguntar a nadie.
@@ -386,8 +417,7 @@ fn every_mcp_tool_works_on_a_real_page() {
     mcp.refused("read_page", "{}", "does not run scripts");
 
     assert_eq!(mcp.finish(), "");
-    let alive = children.iter().map(|p| format!("ProcessId={p}")).collect::<Vec<_>>().join(" OR ");
-    assert_eq!(processes(&alive), [] as [u32; 0]);
+    assert_eq!(still_alive(&children), [] as [u32; 0]);
     area.assert_clean();
 }
 

@@ -6,7 +6,8 @@ use crate::ipc::{self, SharedMemory, loops};
 use crate::process::{Process, ProcessAccess};
 use sillar_desktop::window::{self as desktop, Kernel, Memory, Received, missing};
 pub use sillar_desktop::window::{
-    EventLoopProxy, MAX_LOOP_MESSAGE, Window, clipboard, prefers_reduced_motion, set_headless, silent_browser_running, visible_window_titles, wait_for_vblank,
+    EventLoopProxy, MAX_LOOP_MESSAGE, Window, clipboard, headless, prefers_reduced_motion, set_headless, silent_browser_running, visible_window_titles,
+    wait_for_vblank,
 };
 use sillar_sys_ffi::linux as libc;
 use std::any::Any;

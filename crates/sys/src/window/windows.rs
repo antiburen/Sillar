@@ -561,9 +561,6 @@ pub fn visible_window_titles(patterns: &[&str]) -> io::Result<Vec<String>> {
     Ok(found)
 }
 
-/// Sin pantalla: en Windows aun no cambia nada.
-pub fn set_headless(_headless: bool) {}
-
 /// Espera al siguiente refresco de la composicion (DWM). Puede llamarse desde cualquier
 /// hilo (p. ej. uno que marque el ritmo y despierte el bucle con [`EventLoopProxy`]).
 pub fn wait_for_vblank() -> io::Result<()> {

@@ -63,7 +63,7 @@ pub fn attach_parent() {
 }
 
 /// La salida estandar, para quien la llama y nadie mas: lo que despues escriba en ella cualquier
-/// otra parte del proceso (o sus hijos) se pierde en vez de mezclarse. En Linux solo se duplica.
+/// otra parte del proceso (o sus hijos) se pierde en vez de mezclarse.
 pub fn take_stdout() -> io::Result<File> {
     #[cfg(windows)]
     {
@@ -75,11 +75,17 @@ pub fn take_stdout() -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::fd::AsFd;
-        Ok(File::from(io::stdout().as_fd().try_clone_to_owned()?))
+        use std::os::fd::AsRawFd;
+        let own = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+        let nowhere = File::options().write(true).open("/dev/null")?;
+        if sillar_sys_ffi::linux::dup2(nowhere.as_raw_fd(), io::stdout().as_raw_fd()) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(own)
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     /// En un proceso hijo (la salida estandar es de todo el proceso): lo escrito por quien la toma
     /// llega a quien la redirigio, y lo que alguien imprima despues no.

@@ -122,6 +122,11 @@ sillar --test fullscreen | * | compositor userns | abre el navegador: hacen falt
 sillar --test gamepad | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test geolocation | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test history_initiator | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test headless | headless_loads_writes_what_is_asked_and_leaves_nothing | userns | abre el navegador sin ventana: hacen falta espacios de usuario
+sillar --test headless | headless_fails_with_a_code_and_a_reason | userns | abre el navegador sin ventana: hacen falta espacios de usuario
+sillar --test headless | every_mcp_tool_works_on_a_real_page | userns | abre el navegador sin ventana: hacen falta espacios de usuario
+sillar --test headless | broken_messages_and_hostile_pages_never_break_the_protocol | userns | abre el navegador sin ventana: hacen falta espacios de usuario
+sillar --test headless | a_tab_cannot_answer_for_another | userns | abre el navegador sin ventana: hacen falta espacios de usuario
 sillar --test http_auth | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test idb | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test identity | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario

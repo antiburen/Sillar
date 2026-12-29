@@ -14,15 +14,18 @@ pub use crate::display::*;
 
 pub use data::{PanelButton, PanelState};
 
+#[cfg(windows)]
 static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Sin ventana: desde aqui ninguna se ensena ni toma el foco y ningun dialogo del sistema sale.
-/// En Linux de momento solo se anota.
+/// (En Linux, lo mismo en `sillar_desktop::window`.)
+#[cfg(windows)]
 pub fn set_headless(on: bool) {
     HEADLESS.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Lo dicho a [`set_headless`].
+#[cfg(windows)]
 pub fn headless() -> bool {
     HEADLESS.load(std::sync::atomic::Ordering::SeqCst)
 }

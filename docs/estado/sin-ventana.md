@@ -16,10 +16,9 @@ Uso y limites, para quien lo usa: `docs/HEADLESS.md`.
   una pestana no contesta por otra.
 - La entrada va por la ventana, como la del usuario; las combinaciones que la interfaz usaria para si van solo a la
   pagina.
-- Carga acabada: `load`, sin peticiones de la pagina (`fetch_threads`) y sin cambios en el DOM 300 ms (120 ms tras
-  pulsar o teclear), o 3 s despues de cargar.
+- Carga acabada: `load`, sin peticiones de la pagina (`fetch_threads`) y sin cambios en el DOM 150 ms (120 ms tras
+  pulsar o teclear), o 3 s despues de cargar. Una pagina sin scripts ni marcos acaba al cargar.
 
 ## No soportado
-- Linux (las ventanas piden compositor).
 - WebGL (sin proceso de GPU), marcos de otro origen en `snapshot`/`read_page`/`evaluate`, documentos sin scripts
   (`data:`, que en Sillar no los ejecuta; visor de PDF) salvo captura y PDF, descargas, varias peticiones a la vez, `notifications/cancelled`.
