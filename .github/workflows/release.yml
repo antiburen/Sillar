@@ -180,3 +180,86 @@ jobs:
           datos="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')"
           if [ "$datos" != "true $GITHUB_SHA" ]; then echo "La release $TAG no es un borrador de este commit"; exit 1; fi
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Lo del borrador, en maquinas que no lo han compilado: se abre, se instala y se quita. Con permiso de
+  # escritura porque un borrador solo lo ve quien puede escribir; solo lo usa el paso que lo baja.
+  probar-windows:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Bajar el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download $env:TAG -R $env:GITHUB_REPOSITORY -D baja -p '*windows*'
+      - name: El zip abre una página
+        run: |
+          foreach ($s in Get-ChildItem baja -Filter *.sha256) {
+            $archivo = $s.FullName -replace '\.sha256$', ''
+            if ((Get-FileHash -LiteralPath $archivo).Hash -ne ((Get-Content -Raw $s) -split ' ')[0]) { throw "$($s.Name) no coincide" }
+          }
+          Expand-Archive (Get-ChildItem baja -Filter *.zip) suelto
+          $exe = (Get-ChildItem suelto -Recurse -Filter sillar.exe).FullName
+          Set-Content pagina.html '<!doctype html><title>x</title><h1 id=a></h1><script>a.textContent = "suma " + (40 + 2)</script>'
+          $servidor = Start-Process python '-m http.server 8123 --bind 127.0.0.1' -PassThru
+          for ($i = 0; $i -lt 30; $i++) { if (Test-NetConnection 127.0.0.1 -Port 8123 -InformationLevel Quiet -WarningAction SilentlyContinue) { break } }
+          $texto = & $exe --headless --dump-text http://127.0.0.1:8123/pagina.html | Out-String
+          if ($LASTEXITCODE -ne 0 -or $texto -notmatch 'suma 42') { throw "La página no sale: $LASTEXITCODE $texto" }
+          & $exe --headless --screenshot=foto.png http://127.0.0.1:8123/pagina.html | Out-Null
+          if ((Get-Item foto.png).Length -lt 1000) { throw 'La captura sale vacía' }
+          Stop-Process $servidor
+      - name: El instalador instala y se quita
+        run: |
+          $lista = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $raiz = Join-Path $env:LOCALAPPDATA 'Programs\Sillar'
+          $p = Start-Process (Get-ChildItem baja -Filter 'sillar-setup-*.exe').FullName '--silent --lang=en' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Instalar acaba con $($p.ExitCode)" }
+          $exe = (Get-ChildItem $raiz -Recurse -Filter sillar.exe | Select-Object -First 1).FullName
+          if (-not $exe) { throw "No está en $raiz" }
+          $clave = Get-ItemProperty $lista | Where-Object DisplayName -like 'Sillar*'
+          if (-not $clave) { throw 'No sale en «Aplicaciones instaladas»' }
+          $clave | Format-List DisplayName, DisplayVersion, Publisher, UninstallString
+          $p = Start-Process $exe '--uninstall --silent --delete-profile' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Desinstalar acaba con $($p.ExitCode)" }
+          # Lo ultimo se borra cuando el programa ya ha salido.
+          for ($i = 0; $i -lt 30 -and (Test-Path $raiz); $i++) { Start-Sleep 1 }
+          if (Test-Path $raiz) { Get-ChildItem $raiz -Recurse; throw 'Queda la carpeta del programa' }
+          if (Get-ItemProperty $lista | Where-Object DisplayName -like 'Sillar*') { throw 'Sigue en «Aplicaciones instaladas»' }
+
+  probar-deb:
+    if: github.event_name == 'workflow_dispatch' && inputs.linux
+    needs: deb
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Bajar el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D baja -p '*.deb*'
+      - name: Instalar, abrir una página y quitar
+        run: |
+          (cd baja && sha256sum -c ./*.sha256)
+          sudo apt-get update -q
+          sudo apt-get install -y -q ./baja/*.deb
+          echo '<!doctype html><title>x</title><h1 id=a></h1><script>a.textContent = "suma " + (40 + 2)</script>' > pagina.html
+          python3 -m http.server 8123 --bind 127.0.0.1 & sleep 2
+          sillar --headless --dump-text http://127.0.0.1:8123/pagina.html | tee texto.txt
+          grep -q 'suma 42' texto.txt
+          sillar --headless --screenshot=foto.png http://127.0.0.1:8123/pagina.html
+          test "$(stat -c %s foto.png)" -gt 1000
+          sudo apt-get remove -y -q sillar
+          test ! -e /opt/sillar/sillar

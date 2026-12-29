@@ -124,8 +124,14 @@ mod pruebas {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let flujo = std::fs::read_to_string(raiz.join(".github/workflows/release.yml")).unwrap().replace('\r', "");
         // Un trabajo por paquete; en cada uno, solo el ultimo paso tiene el permiso y no compila.
-        let trabajos: Vec<&str> = flujo.split("\n    steps:\n").skip(1).collect();
-        assert_eq!(trabajos.len(), 2);
+        let (trabajos, prueban): (Vec<&str>, Vec<&str>) = flujo.split("\n    steps:\n").skip(1).partition(|t| t.contains("cargo build"));
+        assert_eq!((trabajos.len(), prueban.len()), (2, 2));
+        // Los que prueban lo publicado lo bajan con el permiso en su primer paso, y no cambian nada con el.
+        for t in prueban {
+            let (baja, resto) = t.split_once("\n      - name: ").unwrap();
+            assert!(baja.contains("github.token") && baja.contains("gh release download") && !resto.contains("github.token"), "{baja}");
+            assert!(!["gh release upload", "gh release create", "gh release edit", "gh release delete", "gh api", "git push"].iter().any(|x| t.contains(x)));
+        }
         for t in trabajos {
             assert_eq!(t.matches("github.token").count(), 1);
             let (antes, ultimo) = t.rsplit_once("\n      - name: ").unwrap();
