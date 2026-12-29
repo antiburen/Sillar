@@ -56,7 +56,9 @@ pub struct Sealed {
     /// Si el nucleo niega la memoria escribible y ejecutable (6.3 en adelante). Sin ello solo la
     /// niega el filtro.
     pub mdwe: bool,
-    pub store_bypass: Speculation,
+    /// La de los saltos indirectos (Spectre, variante 2). La de las escrituras que se adelantan (variante 4, SSBD) no
+    /// se pide: solo sirve para leer memoria del propio proceso, y aqui cada sitio tiene el suyo. Frena un interprete
+    /// entre 1,3 y 2 veces, y Chromium y Firefox tampoco la ponen.
     pub indirect_branch: Speculation,
 }
 
@@ -125,7 +127,7 @@ pub(crate) fn apply(layers: u8, limits: Limits) -> Result<Sealed, Error> {
     let has = |l: u8| layers & l != 0;
     require(limits.data_bytes <= limits.data_ceiling, Step::Limits, "el tope de memoria pasa de su maximo")?;
     single_thread()?;
-    let mut sealed = Sealed { limits, landlock_abi: 0, mdwe: false, store_bypass: Speculation::Unknown, indirect_branch: Speculation::Unknown };
+    let mut sealed = Sealed { limits, landlock_abi: 0, mdwe: false, indirect_branch: Speculation::Unknown };
     if has(layer::LIMITS) {
         set_limits(limits)?;
     }
@@ -139,7 +141,6 @@ pub(crate) fn apply(layers: u8, limits: Limits) -> Result<Sealed, Error> {
         prctl(k::PR_SET_NO_NEW_PRIVS, 1, 0).map_err(error(Step::NoNewPrivs, "poner `no_new_privs`"))?;
     }
     if has(layer::SPECULATION) {
-        sealed.store_bypass = restrain(k::PR_SPEC_STORE_BYPASS)?;
         sealed.indirect_branch = restrain(k::PR_SPEC_INDIRECT_BRANCH)?;
     }
     if has(layer::MDWE) {
@@ -176,9 +177,7 @@ pub(crate) fn check(layers: u8, sealed: &Sealed) -> Result<(), Error> {
         require(prctl(k::PR_GET_NO_NEW_PRIVS, 0, 0) == Ok(1), Step::NoNewPrivs, "`no_new_privs` no esta puesto")?;
     }
     if has(layer::SPECULATION) {
-        for (which, state) in [(k::PR_SPEC_STORE_BYPASS, sealed.store_bypass), (k::PR_SPEC_INDIRECT_BRANCH, sealed.indirect_branch)] {
-            require(speculation(which)? == state, Step::Speculation, "una mitigacion ha cambiado")?;
-        }
+        require(speculation(k::PR_SPEC_INDIRECT_BRANCH)? == sealed.indirect_branch, Step::Speculation, "una mitigacion ha cambiado")?;
     }
     if has(layer::MDWE) && sealed.mdwe {
         require(prctl(k::PR_GET_MDWE, 0, 0) == Ok(k::PR_MDWE_REFUSE_EXEC_GAIN as i64), Step::Mdwe, "MDWE no esta puesto")?;

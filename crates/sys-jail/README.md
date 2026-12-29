@@ -23,9 +23,9 @@ Linux only.
   waits for the parent to check it. It never returns on failure.
 - `status()`, `verify_entered()`: what can be seen of the isolation of the current process.
 - `read_meminfo()`: `/proc/meminfo`, through a descriptor opened before isolating.
-- `seal(Limits)`: resource limits, no capability in any of the five sets, not dumpable, `no_new_privs`, speculation
-  mitigations, MDWE where the kernel has it, Landlock with no rules and the `seccomp` filter, in that order. It reads
-  each one back from the kernel and returns `Sealed` (the Landlock ABI, whether there is MDWE, the state of each
+- `seal(Limits)`: resource limits, no capability in any of the five sets, not dumpable, `no_new_privs`, the
+  indirect branch mitigation (Spectre variant 2), MDWE where the kernel has it, Landlock with no rules and the `seccomp` filter, in that order. It reads
+  each one back from the kernel and returns `Sealed` (the Landlock ABI, whether there is MDWE, the state of the
   mitigation) or `Error` with the step that failed. After an error the process is half sealed and must end.
 - `verify(&Sealed)`: reads back what can be read. Landlock cannot be queried and the filter hides the only probe, so it
   is checked while applying it.
@@ -39,6 +39,9 @@ Linux only.
 - Every `unsafe` block carries `// SAFETY:`. Nothing allocates or takes a lock while sealing, nor between `clone` and
   `execve`.
 - Fails closed: there is no reduced mode and no way to turn a layer off.
+- Speculative store bypass (Spectre variant 4) is left as the kernel has it. It only lets code read the memory of its
+  own process, and every site runs in its own; forcing the mitigation made the JavaScript interpreter 1.3 to 2 times
+  slower. Chromium and Firefox leave it off for the same reason.
 - `seal` needs a single thread (checked) and, to empty the bounding set, `CAP_SETPCAP`, which a process has right
   after creating its own user namespace.
 - The filter is an allow list (`src/seccomp.rs`): what is not in it kills the process. Numbers newer than the last

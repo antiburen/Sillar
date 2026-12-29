@@ -855,7 +855,7 @@ fn verify_notices_a_missing_layer() {
         let mut sealed = apply(0, LIMITS).map_err(text)?;
         sealed.mdwe = true;
         expect("sin MDWE", check(layer::MDWE, &sealed).err().map(|e| e.step), Some(Step::Mdwe))?;
-        if sealed.store_bypass != speculation_now()? {
+        if sealed.indirect_branch != speculation_now()? {
             expect("sin especulacion", check(layer::SPECULATION, &sealed).err().map(|e| e.step), Some(Step::Speculation))?;
         }
         Ok(())
@@ -863,7 +863,7 @@ fn verify_notices_a_missing_layer() {
 }
 
 fn speculation_now() -> Result<Speculation, String> {
-    match prctl(k::PR_GET_SPECULATION_CTRL, k::PR_SPEC_STORE_BYPASS, 0) {
+    match prctl(k::PR_GET_SPECULATION_CTRL, k::PR_SPEC_INDIRECT_BRANCH, 0) {
         Ok(0) => Ok(Speculation::NotAffected),
         Ok(_) => Ok(Speculation::Off),
         Err(_) => Ok(Speculation::Unknown),
@@ -887,12 +887,11 @@ fn the_kernel_shows_every_layer() {
         expect("Seccomp", field("Seccomp:"), "2".into())?;
         expect("filtros", field("Seccomp_filters:"), "1".into())?;
         expect("CapEff", field("CapEff:"), "0000000000000000".into())?;
-        // Lo que el equipo permita apagar queda apagado sin vuelta atras.
-        for (name, state) in [("Speculation_Store_Bypass:", sealed.store_bypass), ("SpeculationIndirectBranch:", sealed.indirect_branch)] {
-            if state == Speculation::Forced {
-                expect(name, field(name).contains("force"), true)?;
-            }
+        // Lo que el equipo permita apagar queda apagado sin vuelta atras; la de la variante 4 no se toca.
+        if sealed.indirect_branch == Speculation::Forced {
+            expect("saltos indirectos", field("SpeculationIndirectBranch:").contains("force"), true)?;
         }
+        expect("variante 4", field("Speculation_Store_Bypass:").contains("force"), false)?;
         Ok(())
     });
 }
@@ -1097,9 +1096,8 @@ fn an_unset_mitigation_is_noticed() {
         return;
     }
     passes(|| {
-        let per_process = [k::PR_SPEC_STORE_BYPASS, k::PR_SPEC_INDIRECT_BRANCH]
-            .iter()
-            .any(|&which| matches!(prctl(k::PR_GET_SPECULATION_CTRL, which, 0), Ok(s) if s as u64 & k::PR_SPEC_PRCTL != 0 && s as u64 & k::PR_SPEC_FORCE_DISABLE == 0));
+        let now = prctl(k::PR_GET_SPECULATION_CTRL, k::PR_SPEC_INDIRECT_BRANCH, 0);
+        let per_process = matches!(now, Ok(s) if s as u64 & k::PR_SPEC_PRCTL != 0 && s as u64 & k::PR_SPEC_FORCE_DISABLE == 0);
         lie("prctl", Some((0, k::PR_SET_SPECULATION_CTRL, true)), 0)?;
         let error = apply(layer::SPECULATION, LIMITS).err().map(|e| e.step);
         expect("especulacion", error, per_process.then_some(Step::Speculation))

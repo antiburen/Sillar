@@ -200,7 +200,6 @@ pub const PR_CAP_AMBIENT_IS_SET: u64 = 1;
 pub const PR_CAP_AMBIENT_CLEAR_ALL: u64 = 4;
 pub const PR_GET_SPECULATION_CTRL: u64 = 52;
 pub const PR_SET_SPECULATION_CTRL: u64 = 53;
-pub const PR_SPEC_STORE_BYPASS: u64 = 0;
 pub const PR_SPEC_INDIRECT_BRANCH: u64 = 1;
 pub const PR_SPEC_PRCTL: u64 = 1;
 pub const PR_SPEC_DISABLE: u64 = 4;
