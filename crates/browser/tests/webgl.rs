@@ -127,8 +127,58 @@ window.grow = () => { c.width = 500; c.height = 300; n = 0; label = 'grande'; };
 window.lose = () => gl.getExtension('WEBGL_lose_context').loseContext();
 </script></body>"#;
 
-/// Seis contextos WebGL vivos a la vez: deja `varios?<consulta>:<n>` con cuantos borran y leen bien (sin
-/// perderse).
+/// Un worker dibuja de rojo una vez un `<canvas>` transferido; `under()` pone debajo un degradado.
+const WORKER_PAGE: &str = r#"<!doctype html><title>cargando</title><body style="margin:0;background:#00f"><canvas id=c width=200 height=200></canvas><script>
+const src = `onmessage = e => { const gl = e.data.getContext('webgl'); gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  setTimeout(() => postMessage(1), 0); };`;
+const w = new Worker(URL.createObjectURL(new Blob([src])));
+const off = document.getElementById('c').transferControlToOffscreen();
+w.onmessage = () => { document.title = 'worker:listo'; };
+w.postMessage(off, [off]);
+function under() { document.body.style.background = 'linear-gradient(#00f, #0f0)'; requestAnimationFrame(() => requestAnimationFrame(() => { document.title = 'worker:degradado'; })); }
+</script>"#;
+
+/// Un worker dibuja de rojo una vez un `<canvas>` transferido y, segun `#cierra`, `#termina` u
+/// `#ocupado`, se cierra, lo termina la pagina o se queda en un bucle. Deja `quieto:listo`;
+/// `under()` pone debajo un degradado y deja `quieto:degradado`.
+const GONE_PAGE: &str = r#"<!doctype html><title>cargando</title><body style="margin:0;background:#00f"><canvas id=c width=200 height=200></canvas><script>
+const mode = location.hash.slice(1);
+const src = `onmessage = e => { const gl = e.data.canvas.getContext('webgl'); gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  setTimeout(() => { postMessage(1); if (e.data.mode === 'cierra') close();
+    else if (e.data.mode === 'ocupado') setTimeout(() => { const end = Date.now() + 120000; while (Date.now() < end) {} }, 0); }, 100); };`;
+const w = new Worker(URL.createObjectURL(new Blob([src])));
+const canvas = document.getElementById('c').transferControlToOffscreen();
+w.onmessage = () => { if (mode === 'termina') w.terminate(); setTimeout(() => { document.title = 'quieto:listo'; }, 100); };
+w.postMessage({ canvas, mode }, [canvas]);
+function under() { document.body.style.background = 'linear-gradient(#00f, #0f0)'; requestAnimationFrame(() => requestAnimationFrame(() => { document.title = 'quieto:degradado'; })); }
+</script>"#;
+
+/// Dos lienzos rojos de 200x200, uno de la pagina y otro transferido a un worker, dibujados una
+/// vez. `go()` empieza una transicion de vista que los quita y se queda ensenando la imagen de
+/// antes (`vt:listo`).
+const TRANSITION_PAGE: &str = r#"<!doctype html><title>cargando</title><body style="margin:0;background:#00f;display:flex;align-items:start"><canvas id=c width=200 height=200></canvas><canvas id=d width=200 height=200></canvas>
+<style>::view-transition-group(*), ::view-transition-old(*) { animation-duration: 600s; animation-timing-function: steps(1, end) } ::view-transition-new(*) { opacity: 0; animation: none }</style><script>
+const red = gl => { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
+const w = new Worker(URL.createObjectURL(new Blob([`onmessage = e => { const gl = e.data.getContext('webgl'); gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); setTimeout(() => postMessage(1), 100); };`])));
+const off = c.transferControlToOffscreen();
+w.onmessage = () => { red(d.getContext('webgl')); document.title = 'vt:dibujado'; };
+w.postMessage(off, [off]);
+function go() { document.startViewTransition(() => { c.remove(); d.remove(); }).ready.then(() => { document.title = 'vt:listo'; }); }
+</script>"#;
+
+/// Presenta un lienzo en bucle, sin esperar a ningun fotograma (`MessageChannel`): deja
+/// `bucle:listo` y `count()` dice en el titulo cuantas veces lleva (`bucle:<n>`).
+const BUSY_PAGE: &str = r#"<!doctype html><title>cargando</title><body style="margin:0"><canvas id=c width=200 height=200></canvas><script>
+const gl = document.getElementById('c').getContext('webgl', { alpha: false });
+let n = 0;
+const ch = new MessageChannel();
+ch.port1.onmessage = () => { gl.clearColor(n & 1, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT); if (++n === 20) document.title = 'bucle:listo'; ch.port2.postMessage(0); };
+ch.port2.postMessage(0);
+function count() { document.title = 'bucle:' + n; }
+</script>"#;
+
+/// Seis contextos WebGL vivos a la vez: deja `varios?<consulta>:<n>` con cuantos borran y leen bien
+/// (sin perderse).
 const MANY_PAGE: &str = r#"<!doctype html><body><script>
 const live = [];
 let ok = 0;
@@ -194,6 +244,14 @@ fn server() -> u16 {
                     MANY_PAGE
                 } else if buf.starts_with(b"GET /alfa") {
                     ALPHA_PAGE
+                } else if buf.starts_with(b"GET /worker") {
+                    WORKER_PAGE
+                } else if buf.starts_with(b"GET /quieto") {
+                    GONE_PAGE
+                } else if buf.starts_with(b"GET /transicion") {
+                    TRANSITION_PAGE
+                } else if buf.starts_with(b"GET /bucle") {
+                    BUSY_PAGE
                 } else if buf.starts_with(b"GET /capa") {
                     LAYER_PAGE
                 } else {
@@ -453,6 +511,7 @@ fn opaque_canvas_is_a_gpu_layer() {
         "esperar_gpu\nnavegar http://127.0.0.1:{port}/capa\nesperar_carga\nesperar_titulo capa:rojo 180\nesperar_lienzos_gpu 1\ngpu gpu.txt\ncapturar a.png\n\
          js copy()\nesperar_titulo capa:copia 180\ntitulo titulos.txt\n\
          js grow()\nesperar_titulo capa:grande 180\ncapturar b.png\n\
+         pantalla_simulada 1200 900\ntecla f11\nesperar 500\nesperar_color ff0000 120000 60\ncapturar d.png\n\
          js lose()\nesperar_titulo capa:perdido 180\nesperar_lienzos_gpu 0\ncapturar c.png\ngpu gpu.txt\nsalir\n"
     );
     let o = run("capa", &s, None, false);
@@ -471,6 +530,9 @@ fn opaque_canvas_is_a_gpu_layer() {
     assert!(a >= 30_000, "a.png: {a} pixeles rojos");
     assert!(b >= 120_000, "b.png, tras crecer: {b} pixeles rojos");
     assert!(c < 1_000, "c.png, perdido: {c} pixeles rojos");
+    // Con la ventana a otro tamano (F11) la capa sigue en su sitio.
+    let d = o.red_pixels("d.png");
+    assert!(d >= 120_000, "d.png, ventana a otro tamano: {d} pixeles rojos");
     // Conservando el dibujo, entre fotogramas se trae del proceso de GPU lo presentado.
     let s = format!(
         "esperar_gpu\nnavegar http://127.0.0.1:{port}/capa#conserva\nesperar_carga\nesperar_titulo capa:rojo 180\nesperar_lienzos_gpu 1\n\
@@ -554,6 +616,116 @@ fn alpha_canvas_is_a_gpu_layer_over_a_solid_backdrop() {
             assert!(o.pixels(shot, |p| p[0] < 16 && p[1] < 16 && p[2] < 16) < 200, "{hash} {shot}: negro donde deberia verse el fondo");
         }
     }
+}
+
+/// El `<canvas>` cuyo control paso a un worker tambien va como capa: el worker presenta sin leer
+/// la imagen. Si el anfitrion deja de poder ponerla (aqui, por un degradado debajo de un lienzo con
+/// alfa), el worker, parado, despierta y entrega su imagen: se ve igual.
+#[test]
+fn transferred_canvas_of_a_worker_is_a_gpu_layer() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    if !hardware() {
+        omitida("sin GPU de hardware");
+        return;
+    }
+    let port = server();
+    let s = format!(
+        "esperar_gpu\nnavegar http://127.0.0.1:{port}/worker\nesperar_carga\nesperar_titulo worker:listo 180\nesperar_lienzos_gpu 1\ngpu gpu.txt\nesperar_color ff0000 30000 60\ncapturar a.png\n\
+         js under()\nesperar_titulo worker:degradado 180\nesperar_lienzos_gpu 0\nesperar_color ff0000 30000 60\ncapturar b.png\ngpu gpu.txt\nsalir\n"
+    );
+    let o = run("capa-worker", &s, None, false);
+    assert_eq!(o.code, 0);
+    let gpu = std::fs::read_to_string(o.dir.join("gpu.txt")).unwrap_or_default();
+    let layers: Vec<&str> = gpu.lines().filter(|l| l.starts_with("lienzos_gpu ")).collect();
+    assert_eq!(layers, ["lienzos_gpu 1", "lienzos_gpu 0"], "{gpu}");
+    for shot in ["a.png", "b.png"] {
+        let red = o.red_pixels(shot);
+        assert!(red >= 30_000, "{shot}: {red} pixeles rojos");
+    }
+}
+
+/// La capa de un `<canvas>` transferido no depende de quien lo dibujo: si ya no puede ir como
+/// capa, la pagina pide lo que mostraba aunque el worker se haya cerrado, lo hayan terminado o
+/// este ocupado.
+#[test]
+fn transferred_canvas_keeps_its_image_without_its_worker() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    if !hardware() {
+        omitida("sin GPU de hardware");
+        return;
+    }
+    let port = server();
+    for mode in ["cierra", "termina", "ocupado"] {
+        let s = format!(
+            "esperar_gpu\nnavegar http://127.0.0.1:{port}/quieto#{mode}\nesperar_carga\nesperar_titulo quieto:listo 180\nesperar_lienzos_gpu 1\nesperar 300\n\
+             js under()\nesperar_titulo quieto:degradado 180\nesperar_lienzos_gpu 0\nesperar_color ff0000 30000 60\ncapturar a.png\nsalir\n"
+        );
+        let o = run(&format!("capa-quieta-{mode}"), &s, None, false);
+        assert_eq!(o.code, 0, "{mode}");
+        let red = o.red_pixels("a.png");
+        assert!(red >= 30_000, "{mode}: {red} pixeles rojos");
+    }
+}
+
+/// Una transicion de vista fotografia tambien los lienzos que van como capa, el de la pagina y
+/// el transferido a un worker.
+#[test]
+fn view_transition_captures_gpu_layers() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    if !hardware() {
+        omitida("sin GPU de hardware");
+        return;
+    }
+    let port = server();
+    let s = format!(
+        "esperar_gpu\nnavegar http://127.0.0.1:{port}/transicion\nesperar_carga\nesperar_titulo vt:dibujado 180\nesperar_lienzos_gpu 2\n\
+         js go()\nesperar_titulo vt:listo 180\nesperar_lienzos_gpu 0\nesperar_color ff0000 70000 60\ncapturar a.png\nsalir\n"
+    );
+    let o = run("capa-transicion", &s, None, false);
+    assert_eq!(o.code, 0);
+    let red = o.red_pixels("a.png");
+    assert!(red >= 70_000, "{red} pixeles rojos");
+}
+
+/// Presentar un lienzo en la GPU no espera al refresco, pero una pagina que presenta en bucle no
+/// hace componer la ventana mas de una vez por refresco.
+#[test]
+fn a_canvas_presented_in_a_loop_is_composed_once_per_refresh() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    if !hardware() {
+        omitida("sin GPU de hardware");
+        return;
+    }
+    let start = Instant::now();
+    let waited = (0..30).all(|_| sillar_sys::window::wait_for_vblank().is_ok());
+    // Sin refresco que esperar (escritorio remoto, pantalla apagada) el ritmo lo marca el reloj.
+    let period = start.elapsed().as_secs_f64() * 1000.0 / 30.0;
+    let period = if waited && period >= 3.0 { period } else { 8.0 };
+    let port = server();
+    let s = format!(
+        "esperar_gpu\nnavegar http://127.0.0.1:{port}/bucle\nesperar_carga\nesperar_titulo bucle:listo 180\nesperar_lienzos_gpu 1\nesperar 500\n\
+         js count()\nesperar_titulo bucle: 60\ntitulo titulos.txt\ngpu gpu.txt\nesperar 2000\ngpu gpu.txt\njs count()\nesperar 100\ntitulo titulos.txt\nsalir\n"
+    );
+    let o = run("capa-bucle", &s, None, false);
+    assert_eq!(o.code, 0);
+    let gpu = std::fs::read_to_string(o.dir.join("gpu.txt")).unwrap_or_default();
+    let read = |key: &str| gpu.lines().filter_map(|l| l.strip_prefix(key)).filter_map(|n| n.trim().parse::<f64>().ok()).collect::<Vec<_>>();
+    let (frames, at) = (read("presentaciones_lienzo "), read("tiempo_ms "));
+    assert!(frames.len() == 2 && at.len() == 2, "{gpu}");
+    let (composed, refreshes) = (frames[1] - frames[0], (at[1] - at[0]) / period);
+    assert!(composed <= refreshes * 1.15 + 3.0, "{composed} composiciones en {refreshes:.0} refrescos");
+    assert!(composed >= refreshes / 4.0, "{composed} composiciones en {refreshes:.0} refrescos");
+    let loops: Vec<f64> = o.titles().iter().filter_map(|t| t.strip_prefix("bucle:").and_then(|n| n.parse().ok())).collect();
+    println!("composiciones {composed} en {refreshes:.0} refrescos; vueltas de la pagina {loops:?}");
+    assert!(loops.len() == 2 && loops[1] - loops[0] > composed * 2.0, "la pagina presenta mas veces de las que se compone: {loops:?} {composed}");
 }
 
 /// Sin GPU las interfaces estan (como en Chrome) y `getContext` da null.

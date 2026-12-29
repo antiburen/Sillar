@@ -358,6 +358,8 @@ ScriptServices: fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Opt
 ScriptServices: fn file_system(&mut self) -> bool
 ScriptServices: fn fs_call(&mut self, call: sillar_webapi_host::fsaccess::FsCall) -> Option<u32>
 ScriptServices: fn fullscreen_allowed(&mut self) -> bool
+ScriptServices: fn gl_scope(&mut self) -> (u32, u64)
+ScriptServices: fn gl_still(&mut self, _ctx: u32) -> Option<sillar_webapi_host::gl_backend::GlPixels>
 ScriptServices: fn history_length(&mut self) -> u32
 ScriptServices: fn history_list(&mut self) -> sillar_webapi_host::history::HistoryList
 ScriptServices: fn navigable_gone(&mut self) -> bool

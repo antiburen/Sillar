@@ -1137,6 +1137,14 @@ pub trait ScriptServices {
     fn decided_media_formats(&mut self) -> Option<sillar_media::mime::Formats> {
         None
     }
+    /// Pagina y documento de [`Self::webgl_backend`].
+    fn gl_scope(&mut self) -> (u32, u64) {
+        (0, 0)
+    }
+    /// La ultima imagen presentada del contexto `ctx` de este documento, quiza de un worker.
+    fn gl_still(&mut self, _ctx: u32) -> Option<sillar_webapi_host::gl_backend::GlPixels> {
+        None
+    }
     /// Contexto WebGL nuevo en el proceso de GPU.
     fn webgl_backend(&mut self) -> Option<Box<dyn sillar_webapi_host::gl_backend::WebGlBackend>> {
         None

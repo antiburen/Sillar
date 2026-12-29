@@ -24,7 +24,7 @@ use crate::requests::clipboard;
 pub(crate) use crate::requests::dialogs;
 pub use crate::requests::{capture, passkeys};
 pub use sillar_gpuhost::gpu;
-use sillar_gpuhost::vsync;
+pub use sillar_gpuhost::vsync;
 pub mod fonts;
 mod hints;
 mod idb;

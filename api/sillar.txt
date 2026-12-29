@@ -137,6 +137,7 @@ app: Shared.custom_profile: bool
 app: Shared.downloads: Vec<Download>
 app: Shared.first_paint: Option<Duration>
 app: Shared.fonts: Arc<FontShare>
+app: Shared.gl_pace: pace::GlPace
 app: Shared.gpu_decoders: GpuDecoders
 app: Shared.in_flight: InFlight
 app: Shared.inbox: Arc<Inbox<AppMsg>>
@@ -352,6 +353,8 @@ chrome::window: BrowserWindow.focus: Focus
 chrome::window: BrowserWindow.focused: bool
 chrome::window: BrowserWindow.frozen_tab_w: Option<f32>
 chrome::window: BrowserWindow.full_damage: bool
+chrome::window: BrowserWindow.gl_composed: bool
+chrome::window: BrowserWindow.gl_waiting: bool
 chrome::window: BrowserWindow.gpu: Option<crate::host::gpu::GpuWindow>
 chrome::window: BrowserWindow.gpu_epoch: Option<u32>
 chrome::window: BrowserWindow.gpu_pending: Option<crate::host::gpu::GpuPending>

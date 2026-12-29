@@ -82,6 +82,11 @@ pub trait WebGlBackend {
     fn layer(&self) -> Option<u32> {
         None
     }
+    /// Pagina y documento en cuyo nombre habla el contexto: su capa solo se puede poner en un
+    /// `<canvas>` de ese documento.
+    fn scope(&self) -> (u32, u64) {
+        (0, 0)
+    }
     /// Presenta sin leer: la imagen queda en el proceso de GPU para la capa y, sin
     /// `preserveDrawingBuffer`, el lienzo queda borrado. Falso si no se pudo (contexto perdido).
     fn snapshot(&mut self) -> bool {
@@ -102,11 +107,12 @@ pub struct RemoteGl {
     post: Option<Box<dyn FnMut(&[u8]) -> bool>>,
     ready: Option<Box<dyn Fn() -> bool>>,
     layer: Option<u32>,
+    scope: (u32, u64),
 }
 
 impl RemoteGl {
     pub fn new(send: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>) -> RemoteGl {
-        RemoteGl { send, post: None, ready: None, layer: None }
+        RemoteGl { send, post: None, ready: None, layer: None, scope: (0, 0) }
     }
     /// Con una forma de saber si el proceso de GPU ya arranco ([`WebGlBackend::ready`]).
     pub fn with_ready(mut self, ready: Box<dyn Fn() -> bool>) -> RemoteGl {
@@ -121,6 +127,11 @@ impl RemoteGl {
     /// Con el numero `ctx` con que el anfitrion compone su capa ([`WebGlBackend::layer`]).
     pub fn with_layer(mut self, ctx: u32) -> RemoteGl {
         self.layer = Some(ctx);
+        self
+    }
+    /// Con la pagina y el documento del contexto ([`WebGlBackend::scope`]).
+    pub fn with_scope(mut self, scope: (u32, u64)) -> RemoteGl {
+        self.scope = scope;
         self
     }
     /// Imagen entera por franjas que caben en una respuesta: `ask(y, h)` pide la franja.
@@ -211,6 +222,9 @@ impl WebGlBackend for RemoteGl {
     }
     fn layer(&self) -> Option<u32> {
         self.layer
+    }
+    fn scope(&self) -> (u32, u64) {
+        self.scope
     }
     fn ready(&self) -> bool {
         self.ready.as_ref().is_none_or(|r| r())

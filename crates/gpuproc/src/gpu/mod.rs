@@ -296,8 +296,9 @@ struct Gpu {
     /// Memoria de video de los lienzos de todos los contextos de este proceso.
     gl_budget: std::sync::Arc<sillar_webgl_gpu::Budget>,
     mode: Mode,
-    /// Superficie dibujada y aun sin entregar ([`Gpu::flip`]).
-    pending_flip: Option<u32>,
+    /// Superficie dibujada y aun sin entregar, y si al entregarla se espera al refresco
+    /// ([`Gpu::flip`]).
+    pending_flip: Option<(u32, bool)>,
     /// Destino de la ultima lectura de un fotograma de video (se reutiliza si el tamano no
     /// cambia: cada lectura no crea una textura nueva).
     pixel_target: Option<(u32, u32, Texture)>,
@@ -362,7 +363,9 @@ impl Gpu {
                 // Con zonas que subir, la interfaz espera la confirmacion para volver a escribir la
                 // memoria, que ya se leyo: se contesta sin esperar al refresco (hasta un periodo
                 // entero con su hilo parado). Sin ellas la confirmacion marca el ritmo, y una entera
-                // tiene que estar en pantalla antes de que la interfaz la de por puesta.
+                // tiene que estar en pantalla antes de que la interfaz la de por puesta. Con lienzos
+                // WebGL no se espera salvo en la primera de cada tamano: el ritmo de lo que ellos
+                // piden componer lo pone el navegador, una vez por refresco.
                 if full || damage.is_empty() {
                     self.flip();
                 }
@@ -478,16 +481,20 @@ impl Gpu {
         pixels.chunks(rows * row).enumerate().map(chunk).collect()
     }
 
-    /// Entrega al compositor del sistema lo que dibujo [`Self::present`], esperando al refresco.
+    /// Entrega al compositor del sistema lo que dibujo [`Self::present`]. Espera al refresco salvo
+    /// con lienzos WebGL: sus ordenes llegan a este mismo hilo, y un lienzo que dibuja en un worker
+    /// presenta a destiempo de la pagina (dos entregas por refresco): con la cola llena cada entrega
+    /// paraba el hilo, y con el el dibujo, hasta un refresco entero. Sin esperar, la nueva sustituye
+    /// a la que no llego a verse.
     fn flip(&mut self) {
-        if let Some(s) = self.pending_flip.take().and_then(|id| self.surfaces.get(&id)) {
+        if let Some((s, vsync)) = self.pending_flip.take().and_then(|(id, vsync)| Some((self.surfaces.get(&id)?, vsync))) {
             #[cfg(test)]
             if self.mode == Mode::FlipHang {
                 loop {
                     std::thread::park();
                 }
             }
-            let _ = s.producer.present(true);
+            let _ = s.producer.present(vsync);
         }
     }
 
@@ -581,7 +588,9 @@ impl Gpu {
             self.compositor.draw(&self.device, &back, Some([0.0; 4]), &quads)?;
         }
         drop(back);
-        self.pending_flip = Some(surface);
+        // Con lienzos no se espera al refresco (pararia este hilo, que tambien ejecuta sus
+        // ordenes); la primera imagen de un tamano si, que ha de estar en pantalla al confirmarla.
+        self.pending_flip = Some((surface, gl.is_empty() || !s.shown));
         s.shown = true;
         for v in videos {
             self.videos.shown(v.stream, v.frame);

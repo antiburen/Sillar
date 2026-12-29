@@ -143,9 +143,13 @@ impl View {
 impl Doc {
     /// Antes de grabar: los lienzos WebGL que van como capa dan la imagen que muestran.
     pub(crate) fn transition_stills(&mut self) {
-        if self.view.transition.stage() != Stage::Capture {
-            return;
+        if self.view.transition.stage() == Stage::Capture {
+            self.layer_stills();
         }
+    }
+
+    /// Los lienzos WebGL que van como capa dejan su imagen donde se pintan sin ella.
+    pub(crate) fn layer_stills(&mut self) {
         let nodes: Vec<NodeId> = self.view.shared.gl_layers.borrow().keys().copied().collect();
         if nodes.is_empty() {
             return;

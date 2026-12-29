@@ -393,6 +393,7 @@ host: use crate::service_workers::Asker
 host: use media_panel::{MediaPanelSource, clean_shown}
 host: use opfs::OriginFiles
 host: use sillar_gpuhost::gpu
+host: use sillar_gpuhost::vsync
 host: use sillar_mediahost::{gpu_memory, media, mixer}
 host: use sillar_sw::Timeouts as ServiceWorkerTimeouts
 host::fonts: FontShare.db: Arc<FontDb>

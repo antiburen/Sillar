@@ -531,6 +531,12 @@ impl e::ScriptServices for Services {
         let l = super::webgl::link().filter(|l| l.supported(self.gl.0, self.gl.1))?;
         Some(l.page_backend(self.gl.0, self.gl.1))
     }
+    fn gl_still(&mut self, ctx: u32) -> Option<sillar_webapi::GlPixels> {
+        super::webgl::link()?.shown(self.gl.0, self.gl.1, ctx)
+    }
+    fn gl_scope(&mut self) -> (u32, u64) {
+        self.gl
+    }
     fn video_frame(&mut self, player: u32) -> Option<(u32, u32, Vec<u8>)> {
         super::webgl::link()?.video_pixels(self.gl.0, self.gl.1, player)
     }
