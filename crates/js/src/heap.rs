@@ -5,8 +5,10 @@ use crate::bigint::Big;
 use crate::bytecode::{Handler, Op, UpDesc};
 use crate::intern::Interns;
 use crate::regexp::Regex;
+use crate::slots::{self, SPARE, SPARE_BYTES, Slots};
 use crate::strings::{Str, StrBuf, View};
 use crate::value::*;
+use sillar_js_mem::ThinVec;
 use sillar_shmem::LinearBytes;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -539,7 +541,7 @@ impl Default for ProtoRef {
 pub(crate) struct Object {
     pub shape: ShapeId,
     pub proto: ProtoRef,
-    pub slots: Vec<Value>,
+    pub slots: Slots,
     pub kind: Kind,
     /// Longitud de los arrays. En los objetos del anfitrion, que no la usan, su enlace fuerte a
     /// otro objeto (`Runtime::set_host_link`): el indice mas uno, o 0. En una funcion nativa con
@@ -569,29 +571,37 @@ impl Object {
         match &mut self.kind {
             Kind::Array(v) => v,
             Kind::Arguments(a) => &mut a.elems,
-            // Los demas no tienen elementos: cualquiera que se anada ira a `slots`, vacio aqui.
-            _ => &mut self.slots,
+            _ => no_elems(),
         }
     }
 }
 
-/// Anade una propiedad a los slots de un objeto: el primero toma un vector de la reserva en
-/// vez de pedir memoria (los objetos pequenos y efimeros son lo habitual). Devuelve los bytes
-/// que hay que cargar: lo que crece la capacidad, como cuenta [`obj_bytes`]; el vector de la
-/// reserva ya contaba mientras estaba en ella.
+/// Los elementos de un objeto que no los tiene: nadie los pide (quien llama ya ha mirado que es un array o
+/// `arguments`), y si alguien lo hiciera, lo que escribiera se perderia.
+#[cold]
+#[inline(never)]
+fn no_elems() -> &'static mut Vec<Value> {
+    debug_assert!(false, "elementos de un objeto que no los tiene");
+    Box::leak(Box::default())
+}
+
+/// Si en la reserva, con `pool` vectores y `spare` bloques de ranuras, caben `more` bytes. El tope `cap` va en
+/// vectores de `POOL_VEC_BYTES`.
 #[inline(always)]
-#[must_use]
-pub(crate) fn push_slot(pool: &mut Vec<Vec<Value>>, slots: &mut Vec<Value>, v: Value) -> usize {
-    let cap = slots.capacity();
-    if cap == 0
-        && let Some(p) = pool.pop()
-    {
-        *slots = p;
-        slots.push(v);
+fn has_room(pool: usize, spare: usize, more: usize, cap: usize) -> bool {
+    pool * POOL_VEC_BYTES + spare * SPARE_BYTES + more <= cap * POOL_VEC_BYTES
+}
+/// Guarda en la reserva el bloque de ranuras de un objeto muerto, si es de los que se guardan y cabe. Devuelve sus
+/// bytes, que siguen ocupados.
+#[inline(always)]
+fn save_slots(slots: &mut Slots, spare: &mut Vec<ThinVec<Value>>, pool: usize, cap: usize) -> usize {
+    if slots.bytes() != SPARE_BYTES || !has_room(pool, spare.len(), SPARE_BYTES, cap) {
         return 0;
     }
-    slots.push(v);
-    (slots.capacity() - cap) * 8
+    let mut m = slots.take_more();
+    m.clear();
+    spare.push(m);
+    SPARE_BYTES
 }
 
 pub(crate) type NativeFn = fn(&mut crate::Runtime, Args) -> Result<Value, Value>;
@@ -1531,6 +1541,8 @@ pub(crate) struct Heap {
     young_slices: Vec<u32>,
     /// Vectores vacios de capacidad `POOLED` procedentes de objetos liberados.
     pub(crate) pool: Vec<Vec<Value>>,
+    /// Lo mismo con los bloques de ranuras de `SPARE`; comparte el tope con `pool`.
+    pub(crate) spare: Vec<ThinVec<Value>>,
     boxes: Boxes,
     /// Vectores que puede guardar la reserva: [`pool_cap_for`] de lo vivo tras la ultima completa.
     pool_cap: usize,
@@ -1784,7 +1796,7 @@ impl Marks<'_> {
         }
         self.shape(ob.shape);
         self.value(ob.proto.value());
-        for &v in &ob.slots {
+        for &v in ob.slots.iter() {
             self.value(v);
         }
         match &ob.kind {
@@ -1994,6 +2006,7 @@ impl Heap {
             epoch: 0,
             epochs: Box::new([0; EPOCH_BUCKETS]),
             pool: Vec::new(),
+            spare: Vec::new(),
             boxes: Boxes::default(),
             pool_cap: 0,
             chars: vec![StrId(u32::MAX); 256],
@@ -2911,14 +2924,14 @@ impl Heap {
         let mut slots = std::mem::take(&mut self.obj_mut(dst).slots);
         if slots.capacity() < n {
             let sh = &self.shapes.items[self.objs.items[src.0 as usize].shape.0 as usize];
-            let more = slots.capacity() > 0 && (!sh.trans.is_empty() || sh.trans_map.is_some());
-            if slots.capacity() == POOLED {
-                self.pool.push(slots);
+            let more = slots.bytes() > 0 && (!sh.trans.is_empty() || sh.trans_map.is_some());
+            if slots.bytes() == SPARE_BYTES {
+                self.spare.push(slots.take_more());
             }
-            slots = self.values(n + more as usize);
+            slots = self.slots(n + more as usize);
         }
         let from = &self.objs.items[src.0 as usize];
-        slots.extend_from_slice(&from.slots);
+        slots.copy_from(&from.slots);
         let shape = from.shape;
         let b = self.obj_mut(dst);
         b.shape = shape;
@@ -3037,7 +3050,7 @@ impl Heap {
         self.touch(o, key);
         let ob = &mut self.objs.items[o.0 as usize];
         ob.shape = next;
-        let grown = push_slot(&mut self.pool, &mut ob.slots, v);
+        let grown = ob.slots.push(&mut self.spare, v);
         if grown != 0 {
             self.charge(grown);
         }
@@ -3080,7 +3093,7 @@ impl Heap {
             };
             let ob = &mut self.objs.items[o.0 as usize];
             ob.shape = next;
-            let grown = push_slot(&mut self.pool, &mut ob.slots, v);
+            let grown = ob.slots.push(&mut self.spare, v);
             if grown != 0 {
                 self.charge(grown);
             }
@@ -3098,9 +3111,7 @@ impl Heap {
         });
         d.map.insert(key, (slot, attrs, d.order.len() as u32));
         d.order.push(Some(key));
-        if ob.slots.len() <= slot as usize {
-            ob.slots.resize(slot as usize + 1, Value::EMPTY);
-        }
+        ob.slots.grow_to(slot as usize + 1);
         ob.slots[slot as usize] = v;
         if matches!(key, PropKey::Index(_)) {
             ob.flags |= oflags::SPARSE;
@@ -3156,6 +3167,21 @@ impl Heap {
         self.charge(n * 8);
         Vec::with_capacity(n)
     }
+    /// Ranuras vacias con sitio para `n`, ya cargadas en la cuenta (el bloque de la reserva ya contaba).
+    #[inline]
+    pub fn slots(&mut self, n: usize) -> Slots {
+        if n <= slots::INLINE {
+            return Slots::default();
+        }
+        if n <= slots::INLINE + SPARE
+            && let Some(m) = self.spare.pop()
+        {
+            return Slots::with(m);
+        }
+        let s = Slots::with(ThinVec::with_capacity((n - slots::INLINE).max(SPARE)));
+        self.charge(s.bytes());
+        s
+    }
     /// La caja para una promesa nueva.
     #[inline]
     pub(crate) fn promise_box(&mut self) -> Box<PromiseData> {
@@ -3176,8 +3202,9 @@ impl Heap {
     /// Libera lo reservado para acelerar asignaciones futuras y lo que se puede rehacer.
     /// Se llama justo despues de recolectar.
     pub fn trim(&mut self) {
-        let mut freed = self.pool.len() * POOL_VEC_BYTES + self.boxes.bytes();
+        let mut freed = self.pool.len() * POOL_VEC_BYTES + self.spare.len() * SPARE_BYTES + self.boxes.bytes();
         self.pool = Vec::new();
+        self.spare = Vec::new();
         self.boxes = Boxes::default();
         // Las formas intermedias de un objeto que crece propiedad a propiedad guardan cada
         // una su tabla de busqueda; la que vuelva a hacer falta se reconstruye.
@@ -3650,20 +3677,20 @@ impl Heap {
         self.cells.sweep_young(|_, _| dead_cells += 1);
         freed += dead_cells * 16;
         let cap = self.pool_cap.max(pool_cap_for(0, self.young_budget()));
-        let (finalize, pool, boxes) = (&mut self.finalize, &mut self.pool, &mut self.boxes);
+        let (finalize, pool, spare, boxes) = (&mut self.finalize, &mut self.pool, &mut self.spare, &mut self.boxes);
         let mut watched = false;
         let mut iters: Vec<(ObjId, u32)> = Vec::new();
         self.objs.sweep_young_trivial(|i, o| {
             watched |= o.flags & oflags::WATCHED != 0;
             // Lo habitual: un objeto corriente, cuyos huecos vuelven a la reserva.
             if let Kind::Plain = o.kind {
-                let mut slots = std::mem::take(&mut o.slots);
-                freed += 64 + slots.capacity() * 8;
-                if slots.capacity() == POOLED && pool.len() < cap {
-                    slots.clear();
-                    pool.push(slots);
-                    // Sigue ocupando memoria: ahora en la reserva.
-                    freed -= POOL_VEC_BYTES;
+                let bytes = o.slots.bytes();
+                freed += 64 + bytes;
+                if bytes != 0 {
+                    // Lo que pasa a la reserva sigue ocupando memoria.
+                    freed -= save_slots(&mut o.slots, spare, pool.len(), cap);
+                    // Si no ha pasado, se suelta aqui.
+                    drop(o.slots.take_more());
                 }
                 return true;
             }
@@ -3679,14 +3706,15 @@ impl Heap {
                 }
                 _ => {}
             }
-            let elems = if let Kind::Array(v) = &mut o.kind { Some(v) } else { None };
-            for v in std::iter::once(&mut o.slots).chain(elems) {
-                if v.capacity() == POOLED && pool.len() < cap {
-                    v.clear();
-                    pool.push(std::mem::take(v));
-                    // Sigue ocupando memoria: ahora en la reserva.
-                    freed -= POOL_VEC_BYTES;
-                }
+            freed -= save_slots(&mut o.slots, spare, pool.len(), cap);
+            if let Kind::Array(v) = &mut o.kind
+                && v.capacity() == POOLED
+                && has_room(pool.len(), spare.len(), POOL_VEC_BYTES, cap)
+            {
+                v.clear();
+                pool.push(std::mem::take(v));
+                // Sigue ocupando memoria: ahora en la reserva.
+                freed -= POOL_VEC_BYTES;
             }
             freed -= boxes.keep(&mut o.kind, cap);
             false
@@ -3827,8 +3855,9 @@ impl Heap {
         // indica ademas que hacen falta menos vectores.
         let cap = pool_cap_for(bytes, self.young_budget());
         self.pool_cap = cap;
-        let (finalize, pool, boxes) = (&mut self.finalize, &mut self.pool, &mut self.boxes);
-        pool.truncate((pool.len() / 2).min(cap));
+        let (finalize, pool, spare, boxes) = (&mut self.finalize, &mut self.pool, &mut self.spare, &mut self.boxes);
+        pool.truncate((pool.len() / 2).min(cap / 2));
+        spare.truncate((spare.len() / 2).min(cap / 4));
         boxes.halve(cap);
         let mut iters: Vec<(ObjId, u32)> = Vec::new();
         self.objs.sweep(|i, o| {
@@ -3837,12 +3866,13 @@ impl Heap {
             {
                 iters.push((t, i));
             }
-            let elems = if let Kind::Array(v) = &mut o.kind { Some(v) } else { None };
-            for v in std::iter::once(&mut o.slots).chain(elems) {
-                if v.capacity() == POOLED && pool.len() < cap {
-                    v.clear();
-                    pool.push(std::mem::take(v));
-                }
+            save_slots(&mut o.slots, spare, pool.len(), cap);
+            if let Kind::Array(v) = &mut o.kind
+                && v.capacity() == POOLED
+                && has_room(pool.len(), spare.len(), POOL_VEC_BYTES, cap)
+            {
+                v.clear();
+                pool.push(std::mem::take(v));
             }
             match o.kind {
                 Kind::Host(class, data, ..) => finalize.push((class, data)),
@@ -3852,7 +3882,7 @@ impl Heap {
                 }
             }
         });
-        bytes += pool.len() * POOL_VEC_BYTES + boxes.bytes();
+        bytes += pool.len() * POOL_VEC_BYTES + spare.len() * SPARE_BYTES + boxes.bytes();
         // Los iteradores muertos se retiran de sus colecciones.
         for (t, i) in iters {
             if self.objs.is_live(t.0)
@@ -3974,8 +4004,8 @@ impl Heap {
             }
             let n = o.slots.len();
             st.slot_counts[n.min(st.slot_counts.len() - 1)] += 1;
-            let vec = o.slots.capacity() * 8;
-            st.slot_vectors.0 += (o.slots.capacity() != 0) as usize;
+            let vec = o.slots.bytes();
+            st.slot_vectors.0 += (vec != 0) as usize;
             st.slot_vectors.1 += vec;
             let extra = obj_bytes(o) - 64 - vec;
             let cat = match o.kind {
@@ -4021,14 +4051,14 @@ impl Heap {
                 st.bigints.1 += big_bytes(b);
             }
         }
-        st.pool = self.pool.len() * POOL_VEC_BYTES;
+        st.pool = self.pool.len() * POOL_VEC_BYTES + self.spare.len() * SPARE_BYTES;
         st
     }
 }
 
 /// Memoria estimada de un objeto con lo que posee.
 fn obj_bytes(o: &Object) -> usize {
-    64 + o.slots.capacity() * 8
+    64 + o.slots.bytes()
         + match &o.kind {
             Kind::Map(m) | Kind::Set(m) => m.bytes(),
             Kind::Array(v) => v.capacity() * 8,
@@ -4138,7 +4168,7 @@ mod tests {
         rt.heap.want_full = true;
         rt.gc();
     }
-    /// Objetos de cuatro ranuras numericas sin raiz (su vector es de la capacidad que se guarda).
+    /// Objetos de cuatro ranuras numericas sin raiz (su bloque es del tamano que se guarda).
     fn garbage(rt: &mut Runtime, n: usize) -> usize {
         let mut bytes = 0;
         for i in 0..n {
@@ -4153,7 +4183,7 @@ mod tests {
         bytes
     }
     fn pool_bytes(rt: &Runtime) -> usize {
-        rt.heap.pool.len() * POOL_VEC_BYTES
+        rt.heap.pool.len() * POOL_VEC_BYTES + rt.heap.spare.len() * SPARE_BYTES
     }
 
     /// Las cajas de las promesas y corrutinas liberadas se guardan con tope, cuentan en el heap
@@ -4290,8 +4320,9 @@ mod tests {
         let plain = rt.new_object();
         rt.heap.add_prop(plain, atom::PROTOTYPE, A_W, p2);
         let shape = rt.heap.obj(plain).shape;
+        let slots = rt.heap.obj(plain).slots.clone();
         let go = rt.heap.obj_mut(g.as_obj().unwrap());
-        (go.shape, go.slots) = (shape, vec![p2]);
+        (go.shape, go.slots) = (shape, slots);
         assert_eq!(rt.proto_from_ctor(g, P::Object).unwrap(), p2);
         assert_eq!(rt.proto_from_ctor(f, P::Object).unwrap(), p1);
         // `h` con la forma de `acc`: el getter da `p2`.
@@ -4319,7 +4350,7 @@ mod tests {
             minor(&mut rt);
             let floor = pool_floor(rt.heap.young_budget());
             // 64 MiB: suelo de 512 KiB; 512 MiB: de 2 MiB, mas que 32 768 vectores.
-            let want = (garbage_objs * POOL_VEC_BYTES).min(floor);
+            let want = (garbage_objs * SPARE_BYTES).min(floor / SPARE_BYTES * SPARE_BYTES);
             assert_eq!(pool_bytes(&rt), want, "heap de {heap}");
         }
 
@@ -4329,13 +4360,13 @@ mod tests {
         full(&mut rt);
         garbage(&mut rt, 300_000);
         full(&mut rt);
-        assert_eq!(pool_bytes(&rt), POOL_MAX_BYTES);
+        assert_eq!(pool_bytes(&rt), POOL_MAX_BYTES / SPARE_BYTES * SPARE_BYTES);
         // Sin lo vivo, la completa baja el tope al suelo y la reserva no se queda por encima.
         rt.eval("vivos = null", "t.js").unwrap();
         full(&mut rt);
         let floor = pool_floor(rt.heap.young_budget());
         assert_eq!(rt.heap.pool_cap * POOL_VEC_BYTES, floor);
-        assert!(rt.heap.pool.len() <= rt.heap.pool_cap, "{} vectores con tope {}", rt.heap.pool.len(), rt.heap.pool_cap);
+        assert!(pool_bytes(&rt) <= rt.heap.pool_cap * POOL_VEC_BYTES, "{} con tope {}", pool_bytes(&rt), rt.heap.pool_cap);
     }
 
     /// Un spread de objeto no pasa del limite del heap: se mira antes de copiar.
@@ -4388,9 +4419,10 @@ mod tests {
             full(&mut rt);
             if pooled {
                 // Con basura recogida, los vectores salen de la reserva.
-                garbage(&mut rt, 20_000);
+                rt.eval("for (let i = 0; i < 5000; i++) [i, i]", "t.js").unwrap();
+                garbage(&mut rt, 5000);
                 full(&mut rt);
-                assert!(rt.heap.pool.len() > 3000);
+                assert!(rt.heap.pool.len() > 3000 && rt.heap.spare.len() > 3000);
             }
             let (before, gcs, pooled_before) = (rt.heap.bytes, rt.heap.gc_count, pool_bytes(&rt));
             rt.call_function(llena, Value::UNDEFINED, &[]).unwrap();
@@ -4457,7 +4489,8 @@ mod tests {
         assert!(rt.heap.bytes < rt.heap.threshold, "tiene que ser una menor");
         rt.heap.want_full = false;
         rt.gc();
-        assert!(rt.heap.pool.len() == rt.heap.pool_cap.max(pool_cap_for(0, rt.heap.young_budget())), "reserva llena");
+        let cap = rt.heap.pool_cap.max(pool_cap_for(0, rt.heap.young_budget()));
+        assert!(!has_room(rt.heap.pool.len(), rt.heap.spare.len(), SPARE_BYTES, cap), "reserva llena");
         let pooled = pool_bytes(&rt) - pool_pre;
         // Se libera lo de los objetos, salvo lo que pasa a la reserva; sus formas nuevas (lo
         // demas cargado) quedan, porque las menores no liberan formas.
@@ -4504,7 +4537,7 @@ mod tests {
         rt.collect_garbage();
         assert_eq!(pool_bytes(&rt), 0);
         // El tope sale de lo vivo contado hasta el barrido de objetos: algo menos que el total.
-        assert!(rt.heap.pool.len() <= rt.heap.pool_cap && rt.heap.pool_cap * POOL_VEC_BYTES <= floor.max(live / 8));
+        assert!(pool_bytes(&rt) <= rt.heap.pool_cap * POOL_VEC_BYTES && rt.heap.pool_cap * POOL_VEC_BYTES <= floor.max(live / 8));
 
         // Con mucho vivo, el tope absoluto: 4 MiB.
         let mut rt = Runtime::new(Limits::default());
@@ -4512,13 +4545,14 @@ mod tests {
         full(&mut rt);
         garbage(&mut rt, 300_000);
         full(&mut rt);
-        assert_eq!(pool_bytes(&rt), POOL_MAX_BYTES);
+        assert_eq!(pool_bytes(&rt), POOL_MAX_BYTES / SPARE_BYTES * SPARE_BYTES);
         assert_eq!(rt.heap.pool_cap * POOL_VEC_BYTES, POOL_MAX_BYTES);
         // Lo que guarda cuenta en el heap: sin ella, la cuenta exacta baja justo eso.
         let (with_pool, pooled) = (rt.heap.bytes, pool_bytes(&rt));
         rt.heap.pool.clear();
+        rt.heap.spare.clear();
         full(&mut rt);
-        assert_eq!(rt.heap.pool.len(), 0);
+        assert_eq!(pool_bytes(&rt), 0);
         assert_eq!(with_pool - rt.heap.bytes, pooled);
 
         // En una menor, lo que pasa a la reserva no se descuenta como liberado.
@@ -4527,7 +4561,7 @@ mod tests {
         let charged = rt.heap.bytes - before;
         rt.heap.want_full = false;
         rt.gc();
-        assert!(!rt.heap.pool.is_empty(), "la menor no ha guardado vectores");
+        assert!(!rt.heap.spare.is_empty(), "la menor no ha guardado vectores");
         assert_eq!(before + charged - rt.heap.bytes, dead - pool_bytes(&rt));
     }
 }

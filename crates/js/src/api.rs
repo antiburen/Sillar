@@ -2957,6 +2957,7 @@ impl Runtime {
         // Devolver memoria cuesta y el JS en curso la volveria a pedir: solo en reposo.
         if self.frames.is_empty() && self.native_depth == 0 {
             self.heap.trim();
+            self.stack.trim();
         }
     }
     /// Numero de recolecciones realizadas.

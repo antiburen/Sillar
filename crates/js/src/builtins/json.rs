@@ -3,6 +3,7 @@
 use super::*;
 use crate::heap::spare;
 use crate::numconv;
+use crate::strings::Unit;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -22,8 +23,8 @@ struct Source {
     props: HashMap<PropKey, Source>,
 }
 
-struct Parser<'a> {
-    s: View<'a>,
+struct Parser<'a, U: Unit> {
+    s: &'a [U],
     i: usize,
     /// Primera clave del ultimo objeto abierto a cada profundidad: la forma vacia tiene tantas
     /// transiciones que no guarda la ultima. Sigue viva mientras dure el analisis: la usa un
@@ -36,19 +37,23 @@ enum Frame {
     Obj(ObjId, PropKey),
 }
 
-impl Parser<'_> {
+impl<U: Unit> Parser<'_, U> {
+    #[inline]
+    fn at(&self, i: usize) -> Option<u16> {
+        self.s.get(i).map(|&c| c.into())
+    }
     fn ws(&mut self) {
-        while matches!(self.s.at(self.i), Some(32 | 9 | 10 | 13)) {
+        while matches!(self.at(self.i), Some(32 | 9 | 10 | 13)) {
             self.i += 1;
         }
     }
     /// El error de sintaxis donde esta el analisis, con las palabras de V8: lo que no puede ser el
     /// principio de un valor.
     fn fail<T>(&self, rt: &mut Runtime) -> Res<T> {
-        let Some(c) = self.s.at(self.i) else { return Err(rt.err(ErrKind::Syntax, "Unexpected end of JSON input")) };
+        let Some(c) = self.at(self.i) else { return Err(rt.err(ErrKind::Syntax, "Unexpected end of JSON input")) };
         let c = String::from_utf16_lossy(&[c]);
         let len = self.s.len();
-        let text = |from: usize, to: usize| String::from_utf16_lossy(&self.s.slice(from, to).to_units());
+        let text = |from: usize, to: usize| String::from_utf16_lossy(&U::view(&self.s[from..to]).to_units());
         // Un texto corto se ensena entero; de uno largo, lo que rodea al fallo.
         const AROUND: usize = 10;
         let whole = (len <= 2 * AROUND).then(|| text(0, len));
@@ -68,7 +73,7 @@ impl Parser<'_> {
     fn fail_at<T>(&self, rt: &mut Runtime, what: &str) -> Res<T> {
         let (mut line, mut start) = (1, 0);
         for k in 0..self.i.min(self.s.len()) {
-            if self.s.at(k) == Some(10) {
+            if self.at(k) == Some(10) {
                 (line, start) = (line + 1, k + 1);
             }
         }
@@ -80,11 +85,11 @@ impl Parser<'_> {
         self.fail_at(rt, &format!("Expected {what} in JSON"))
     }
     fn fail_literal<T>(&mut self, rt: &mut Runtime, text: &str) -> Res<T> {
-        self.i += text.bytes().enumerate().take_while(|&(k, b)| self.s.at(self.i + k) == Some(b.into())).count();
+        self.i += text.bytes().enumerate().take_while(|&(k, b)| self.at(self.i + k) == Some(b.into())).count();
         self.fail(rt)
     }
     fn lit(&mut self, text: &str) -> bool {
-        let ok = text.bytes().enumerate().all(|(k, b)| self.s.at(self.i + k) == Some(b as u16));
+        let ok = text.bytes().enumerate().all(|(k, b)| self.at(self.i + k) == Some(b as u16));
         if ok {
             self.i += text.len();
         }
@@ -94,36 +99,27 @@ impl Parser<'_> {
         self.i += 1;
         let start = self.i;
         // Tramo sin escapes: se copia directamente.
-        if let View::L1(b) = self.s {
-            let run = b[start..].iter().position(|&c| c == 34 || c == 92 || c < 32).unwrap_or(b.len() - start);
-            self.i += run;
-            if b.get(self.i) == Some(&34) {
+        let rest = &self.s[start..];
+        let run = rest.iter().position(|&c| matches!(c.into(), 0..32u16 | 34 | 92)).unwrap_or(rest.len());
+        self.i += run;
+        match self.at(self.i) {
+            Some(34) => {
                 self.i += 1;
-                return Ok(Str::from_l1(&b[start..start + run]));
+                return Ok(U::text(&rest[..run]));
             }
-        }
-        loop {
-            match self.s.at(self.i) {
-                Some(34) => {
-                    let r = Str::from_u16(&self.s.slice(start, self.i).to_units());
-                    self.i += 1;
-                    return Ok(r);
-                }
-                Some(92) => break,
-                Some(c) if c >= 32 => self.i += 1,
-                Some(_) => return self.fail_at(rt, "Bad control character in string literal in JSON"),
-                None => return self.fail_at(rt, "Unterminated string in JSON"),
-            }
+            Some(92) => {}
+            Some(_) => return self.fail_at(rt, "Bad control character in string literal in JSON"),
+            None => return self.fail_at(rt, "Unterminated string in JSON"),
         }
         let mut b = StrBuf::new();
-        b.push_view(self.s.slice(start, self.i));
+        b.push_view(U::view(&rest[..run]));
         loop {
-            let Some(c) = self.s.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
+            let Some(c) = self.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
             self.i += 1;
             match c {
                 34 => return Ok(b.finish()),
                 92 => {
-                    let Some(e) = self.s.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
+                    let Some(e) = self.at(self.i) else { return self.fail_at(rt, "Unterminated string in JSON") };
                     self.i += 1;
                     b.push(match e {
                         34 | 92 | 47 => e,
@@ -135,7 +131,7 @@ impl Parser<'_> {
                         117 => {
                             let mut v = 0u32;
                             for _ in 0..4 {
-                                let d = self.s.at(self.i).filter(|&c| c < 128).and_then(|c| (c as u8 as char).to_digit(16));
+                                let d = self.at(self.i).filter(|&c| c < 128).and_then(|c| (c as u8 as char).to_digit(16));
                                 let Some(d) = d else { return self.fail_at(rt, "Bad Unicode escape in JSON") };
                                 v = v * 16 + d;
                                 self.i += 1;
@@ -179,10 +175,10 @@ impl Parser<'_> {
     fn key_guess(&mut self, rt: &mut Runtime, guess: Option<PropKey>) -> Res<PropKey> {
         if let Some(k) = guess
             && let PropKey::Str(id) = k
-            && let (View::L1(b), Some(View::L1(t))) = (self.s, rt.heap.str_flat(id).map(|s| s.view()))
-            && b[self.i + 1..].starts_with(t)
-            && b.get(self.i + 1 + t.len()) == Some(&34)
-            && !t.iter().any(|&c| c == 92 || c < 32)
+            && let Some(View::L1(t)) = rt.heap.str_flat(id).map(|s| s.view())
+            && self.at(self.i + 1 + t.len()) == Some(34)
+            // Una sola pasada: igual al texto y sin nada que alli tendria que ir escapado.
+            && self.s[self.i + 1..].iter().zip(t).all(|(&c, &k)| c.into() == u16::from(k) && k != 92 && k >= 32)
         {
             self.i += t.len() + 2;
             return Ok(k);
@@ -194,21 +190,21 @@ impl Parser<'_> {
         let start = self.i;
         // Enteros cortos.
         let (mut n, mut i) = (0i64, start);
-        while let Some(c @ 48..=57) = self.s.at(i)
+        while let Some(c @ 48..=57) = self.at(i)
             && i - start < 15
         {
             n = n * 10 + (c - 48) as i64;
             i += 1;
         }
-        if i > start && !matches!(self.s.at(i), Some(46 | 101 | 69 | 48..=57)) && (i == start + 1 || self.s.at(start) != Some(48)) {
+        if i > start && !matches!(self.at(i), Some(46 | 101 | 69 | 48..=57)) && (i == start + 1 || self.at(start) != Some(48)) {
             self.i = i;
             return Ok(Value::number(n as f64));
         }
-        let digit = |p: &Self, i: usize| p.s.at(i).is_some_and(|c| (48..58).contains(&c));
-        if self.s.at(self.i) == Some(45) {
+        let digit = |p: &Self, i: usize| p.at(i).is_some_and(|c| (48..58).contains(&c));
+        if self.at(self.i) == Some(45) {
             self.i += 1;
         }
-        if self.s.at(self.i) == Some(48) {
+        if self.at(self.i) == Some(48) {
             self.i += 1;
             if digit(self, self.i) {
                 return self.fail_at(rt, "Unexpected number in JSON");
@@ -220,7 +216,7 @@ impl Parser<'_> {
         } else {
             return self.fail_at(rt, "No number after minus sign in JSON");
         }
-        if self.s.at(self.i) == Some(46) {
+        if self.at(self.i) == Some(46) {
             self.i += 1;
             if !digit(self, self.i) {
                 return self.fail_at(rt, "Unterminated fractional number in JSON");
@@ -229,9 +225,9 @@ impl Parser<'_> {
                 self.i += 1;
             }
         }
-        if matches!(self.s.at(self.i), Some(101 | 69)) {
+        if matches!(self.at(self.i), Some(101 | 69)) {
             self.i += 1;
-            if matches!(self.s.at(self.i), Some(43 | 45)) {
+            if matches!(self.at(self.i), Some(43 | 45)) {
                 self.i += 1;
             }
             if !digit(self, self.i) {
@@ -241,8 +237,11 @@ impl Parser<'_> {
                 self.i += 1;
             }
         }
-        let text: Vec<u8> = self.s.slice(start, self.i).iter().map(|c| c as u8).collect();
-        Ok(Value::number(numconv::parse_decimal(&text)))
+        // Todo lo que se ha admitido es ASCII: de un texto estrecho se lee donde esta.
+        Ok(Value::number(match U::view(&self.s[start..self.i]) {
+            View::L1(text) => numconv::parse_decimal(text),
+            wide => numconv::parse_decimal(&wide.iter().map(|c| c as u8).collect::<Vec<_>>()),
+        }))
     }
 
     /// Analiza un valor sin recursion nativa: los contenedores abiertos van en una pila.
@@ -250,21 +249,21 @@ impl Parser<'_> {
         loop {
             self.ws();
             // Fase 1: un valor (o la apertura de un contenedor).
-            let mut v = match self.s.at(self.i) {
+            let mut v = match self.at(self.i) {
                 Some(123) => {
                     self.i += 1;
                     self.ws();
                     let o = rt.new_object();
-                    if self.s.at(self.i) == Some(125) {
+                    if self.at(self.i) == Some(125) {
                         self.i += 1;
                         Value::obj(o)
                     } else {
-                        if self.s.at(self.i) != Some(34) {
+                        if self.at(self.i) != Some(34) {
                             return self.expected(rt, "property name or '}'");
                         }
                         let key = self.first_key(rt, o, stack.len())?;
                         self.ws();
-                        if self.s.at(self.i) != Some(58) {
+                        if self.at(self.i) != Some(58) {
                             return self.expected(rt, "':' after property name");
                         }
                         self.i += 1;
@@ -279,7 +278,7 @@ impl Parser<'_> {
                     self.i += 1;
                     self.ws();
                     let a = rt.new_array(Vec::new());
-                    if self.s.at(self.i) == Some(93) {
+                    if self.at(self.i) == Some(93) {
                         self.i += 1;
                         Value::obj(a)
                     } else {
@@ -312,7 +311,7 @@ impl Parser<'_> {
                     Frame::Arr(a) => {
                         let a = *a;
                         rt.array_push(a, v)?;
-                        match self.s.at(self.i) {
+                        match self.at(self.i) {
                             Some(44) => {
                                 self.i += 1;
                                 break;
@@ -336,16 +335,16 @@ impl Parser<'_> {
                         } else {
                             rt.def(o, k, v, A_WEC);
                         }
-                        match self.s.at(self.i) {
+                        match self.at(self.i) {
                             Some(44) => {
                                 self.i += 1;
                                 self.ws();
-                                if self.s.at(self.i) != Some(34) {
+                                if self.at(self.i) != Some(34) {
                                     return self.expected(rt, "double-quoted property name");
                                 }
                                 let nk = self.key(rt, o)?;
                                 self.ws();
-                                if self.s.at(self.i) != Some(58) {
+                                if self.at(self.i) != Some(58) {
                                     return self.expected(rt, "':' after property name");
                                 }
                                 self.i += 1;
@@ -372,15 +371,15 @@ impl Parser<'_> {
     }
 }
 
-impl Parser<'_> {
+impl<U: Unit> Parser<'_, U> {
     /// Salta un valor (de un texto ya validado) sin recursion.
     fn skip_value(&mut self) {
         let mut depth = 0usize;
-        while let Some(c) = self.s.at(self.i) {
+        while let Some(c) = self.at(self.i) {
             match c {
                 34 => {
                     self.i += 1;
-                    while let Some(c) = self.s.at(self.i)
+                    while let Some(c) = self.at(self.i)
                         && c != 34
                     {
                         self.i += if c == 92 { 2 } else { 1 };
@@ -411,7 +410,7 @@ impl Parser<'_> {
             return Err(rt.oom());
         }
         rt.work(64)?;
-        let open = self.s.at(self.i);
+        let open = self.at(self.i);
         // Una clave repetida puede dejar aqui texto de otro tipo que el valor: se salta.
         let walk = match v.as_obj() {
             Some(o) if depth <= MAX_REVIVE => match open {
@@ -429,7 +428,7 @@ impl Parser<'_> {
         self.i += 1;
         loop {
             self.ws();
-            match self.s.at(self.i) {
+            match self.at(self.i) {
                 Some(93 | 125) | None => break,
                 Some(44) => {
                     self.i += 1;
@@ -461,7 +460,13 @@ impl Parser<'_> {
 
 impl Runtime {
     pub(crate) fn json_parse(&mut self, text: &Str) -> Res<Value> {
-        let mut p = Parser { s: text.view(), i: 0, first: std::mem::take(&mut self.json_shapes.first) };
+        match text.view() {
+            View::L1(s) => self.json_parse_units(s),
+            View::U16(s) => self.json_parse_units(s),
+        }
+    }
+    fn json_parse_units<U: Unit>(&mut self, text: &[U]) -> Res<Value> {
+        let mut p = Parser { s: text, i: 0, first: std::mem::take(&mut self.json_shapes.first) };
         let mut open = std::mem::take(&mut self.json_shapes.open);
         // El resultado parcial queda protegido por las raices temporales.
         let v = p.value(self, &mut open);
@@ -487,7 +492,14 @@ fn parse(rt: &mut Runtime, a: Args) -> Res<Value> {
     rt.def(root, atom::EMPTY, v, A_WEC);
     rt.keep(Value::obj(root));
     // El texto original solo se busca si el `reviver` puede leer su tercer argumento.
-    let source = if reads_context(rt, reviver)? { Some(Parser { s: text.view(), i: 0, first: Vec::new() }.source(rt, v, 0, &mut 0)?) } else { None };
+    let source = if !reads_context(rt, reviver)? {
+        None
+    } else {
+        Some(match text.view() {
+            View::L1(s) => Parser { s, i: 0, first: Vec::new() }.source(rt, v, 0, &mut 0)?,
+            View::U16(s) => Parser { s, i: 0, first: Vec::new() }.source(rt, v, 0, &mut 0)?,
+        })
+    };
     Reviver { text: &text, f: reviver, context: source.is_some() }.revive(rt, root, atom::EMPTY, source.as_ref(), 0)
 }
 
@@ -580,36 +592,6 @@ fn raw_json(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn is_raw_json(rt: &mut Runtime, a: Args) -> Res<Value> {
     let raw = rt.arg(&a, 0).as_obj().is_some_and(|o| matches!(rt.heap.obj(o).kind, Kind::RawJson));
     Ok(Value::boolean(raw))
-}
-
-pub(crate) fn quote(out: &mut StrBuf, s: View<'_>) {
-    out.push(34);
-    let n = s.len();
-    if let (StrBuf::L1(out), View::L1(b)) = (&mut *out, s)
-        && !b.iter().any(|&c| c < 32 || c == 34 || c == 92)
-    {
-        out.extend_from_slice(b);
-        out.push(34);
-        return;
-    }
-    for i in 0..n {
-        let c = s.at(i).unwrap_or(0);
-        match c {
-            34 => out.push_ascii("\\\""),
-            92 => out.push_ascii("\\\\"),
-            8 => out.push_ascii("\\b"),
-            12 => out.push_ascii("\\f"),
-            10 => out.push_ascii("\\n"),
-            13 => out.push_ascii("\\r"),
-            9 => out.push_ascii("\\t"),
-            0..=31 => out.push_ascii(&format!("\\u{c:04x}")),
-            0xD800..=0xDBFF if s.at(i + 1).is_some_and(|d| (0xDC00..0xE000).contains(&d)) => out.push(c),
-            0xDC00..=0xDFFF if i > 0 && s.at(i - 1).is_some_and(|d| (0xD800..0xDC00).contains(&d)) => out.push(c),
-            0xD800..=0xDFFF => out.push_ascii(&format!("\\u{c:04x}")),
-            _ => out.push(c),
-        }
-    }
-    out.push(34);
 }
 
 /// Las claves de una forma, ya entrecomilladas.
@@ -721,7 +703,8 @@ impl Ser {
         }
         let quoted = keys.into_iter().map(|(k, _)| {
             let mut b = StrBuf::new();
-            quote(&mut b, rt.s(sk(k)).view());
+            b.push_quoted(rt.s(sk(k)).view());
+            b.push(58);
             (k, b)
         });
         let list = Rc::new(quoted.collect::<Vec<_>>());
@@ -810,8 +793,9 @@ impl Ser {
     }
     #[inline]
     fn number(&mut self, n: f64) {
-        if n.trunc() == n && n.abs() < 1e15 {
-            self.out.push_str(&Str::from_int(n as i64));
+        // La conversion a entero y vuelta solo coincide en los enteros (y sin llamar a `trunc`).
+        if (n as i64) as f64 == n && n.abs() < 1e15 {
+            self.out.push_int(n as i64);
         } else if n.is_finite() {
             self.out.push_ascii(numconv::num_text(n).as_str());
         } else {
@@ -822,7 +806,7 @@ impl Ser {
     fn string(&mut self, rt: &mut Runtime, s: StrId) -> Res<()> {
         let st = rt.s(s);
         let long = st.len() > 1024;
-        quote(&mut self.out, st.view());
+        self.out.push_quoted(st.view());
         if long {
             self.room_now(rt)?;
         }
@@ -951,8 +935,8 @@ impl Ser {
                     self.out.push(44);
                 }
                 self.newline();
+                // La clave guardada ya lleva sus comillas y los dos puntos.
                 self.out.push_buf(text);
-                self.out.push(58);
                 if self.indented {
                     self.out.push(32);
                 }
@@ -992,7 +976,7 @@ impl Ser {
             self.newline();
             let kv = rt.key_value(k);
             let ks = rt.to_str(kv)?;
-            quote(&mut self.out, ks.view());
+            self.out.push_quoted(ks.view());
             self.out.push(58);
             if self.indented {
                 self.out.push(32);

@@ -32,6 +32,24 @@ pub(crate) fn num_mod(a: f64, b: f64) -> f64 {
     a % b
 }
 
+/// En el monton y no en `Runtime`: el interprete la llama con los registros prestados.
+impl crate::heap::Heap {
+    /// Cadena y numero entero (`'k' + i`) en una sola cadena, sin crear antes la del numero.
+    /// `None` si no toca: va por el camino de siempre.
+    #[inline]
+    pub(crate) fn concat_int(&mut self, s: StrId, n: f64, int_first: bool) -> Option<StrId> {
+        // Con el limite de `num_to_str`: mas alla no todos los enteros se escriben con sus cifras, y
+        // la conversion satura (2^63 volveria a dar 2^63).
+        let int = n as i64;
+        if int as f64 != n || n.abs() >= 9e15 {
+            return None;
+        }
+        // Una cadena vacia la deja al camino de siempre, que no crea otra; la que no cabe, tambien.
+        let joined = self.str_flat(s)?.join_int(int, int_first)?;
+        Some(self.alloc_str(joined))
+    }
+}
+
 impl Runtime {
     #[cold]
     pub(crate) fn add_slow(&mut self, a: Value, b: Value) -> Res<Value> {

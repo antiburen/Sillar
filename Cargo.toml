@@ -64,6 +64,7 @@ sillar-selectors = { path = "crates/selectors" }
 sillar-css-values = { path = "crates/css-values" }
 sillar-css = { path = "crates/css" }
 sillar-js-base = { path = "crates/js-base" }
+sillar-js-mem = { path = "crates/js-mem" }
 sillar-intl = { path = "crates/intl" }
 sillar-js-syntax = { path = "crates/js-syntax" }
 sillar-js-compiler = { path = "crates/js-compiler" }

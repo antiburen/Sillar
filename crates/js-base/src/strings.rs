@@ -89,6 +89,22 @@ impl Str {
         out[x.len()..n].copy_from_slice(y);
         Some(Str::Inline(n as u8, out))
     }
+    /// `self` y el entero `n` seguidos (con `int_first`, primero el numero), si el resultado cabe
+    /// en la celda y `self` es estrecha y no esta vacia; si no, `None`.
+    #[inline]
+    pub fn join_int(&self, n: i64, int_first: bool) -> Option<Str> {
+        let View::L1(text) = self.view() else { return None };
+        let digits = int_len(n);
+        let len = text.len() + digits;
+        if text.is_empty() || len > INLINE {
+            return None;
+        }
+        let mut out = [0; INLINE];
+        let (at_text, at_int) = if int_first { (digits, 0) } else { (0, text.len()) };
+        out[at_text..at_text + text.len()].copy_from_slice(text);
+        write_int(n, &mut out[at_int..at_int + digits]);
+        Some(Str::Inline(len as u8, out))
+    }
     /// Entero en decimal.
     pub fn from_int(n: i64) -> Str {
         let mut out = [0; INLINE];
@@ -394,6 +410,49 @@ fn find_in<T: Copy + PartialEq + Into<u32>>(h: &[T], p: &[T], from: usize) -> Op
     None
 }
 
+/// Las unidades del texto. El analisis se compila una vez para cada anchura: asi ningun
+/// caracter paga por mirar cual es.
+#[doc(hidden)] // interno de sillar-js
+pub trait Unit: Copy + Into<u16> {
+    fn view(s: &[Self]) -> View<'_>;
+    fn text(s: &[Self]) -> Str;
+}
+impl Unit for u8 {
+    fn view(s: &[u8]) -> View<'_> {
+        View::L1(s)
+    }
+    fn text(s: &[u8]) -> Str {
+        Str::from_l1(s)
+    }
+}
+impl Unit for u16 {
+    fn view(s: &[u16]) -> View<'_> {
+        View::U16(s)
+    }
+    fn text(s: &[u16]) -> Str {
+        Str::from_u16(s)
+    }
+}
+
+/// Caracteres de `n` en decimal, con su signo.
+fn int_len(n: i64) -> usize {
+    n.unsigned_abs().checked_ilog10().map_or(1, |d| d as usize + 1) + usize::from(n < 0)
+}
+
+/// Escribe `n` en `out`, que mide [`int_len`].
+#[inline]
+fn write_int(n: i64, out: &mut [u8]) {
+    let mut x = n.unsigned_abs();
+    let digits = &mut out[usize::from(n < 0)..];
+    for d in digits.iter_mut().rev() {
+        *d = b'0' + (x % 10) as u8;
+        x /= 10;
+    }
+    if n < 0 {
+        out[0] = b'-';
+    }
+}
+
 /// Constructor incremental de cadenas.
 #[doc(hidden)] // interno de sillar-js
 pub enum StrBuf {
@@ -445,6 +504,47 @@ impl StrBuf {
         match self {
             StrBuf::L1(v) => v.extend_from_slice(s.as_bytes()),
             StrBuf::U16(v) => v.extend(s.bytes().map(|c| c as u16)),
+        }
+    }
+    /// `s` entre comillas y con los escapes de JSON (`JSON.stringify`).
+    pub fn push_quoted(&mut self, s: View<'_>) {
+        self.push(34);
+        let n = s.len();
+        if let (StrBuf::L1(out), View::L1(b)) = (&mut *self, s)
+            && !b.iter().any(|&c| c < 32 || c == 34 || c == 92)
+        {
+            out.extend_from_slice(b);
+            out.push(34);
+            return;
+        }
+        for i in 0..n {
+            let c = s.at(i).unwrap_or(0);
+            match c {
+                34 => self.push_ascii("\\\""),
+                92 => self.push_ascii("\\\\"),
+                8 => self.push_ascii("\\b"),
+                12 => self.push_ascii("\\f"),
+                10 => self.push_ascii("\\n"),
+                13 => self.push_ascii("\\r"),
+                9 => self.push_ascii("\\t"),
+                0..=31 => self.push_ascii(&format!("\\u{c:04x}")),
+                0xD800..=0xDBFF if s.at(i + 1).is_some_and(|d| (0xDC00..0xE000).contains(&d)) => self.push(c),
+                0xDC00..=0xDFFF if i > 0 && s.at(i - 1).is_some_and(|d| (0xD800..0xDC00).contains(&d)) => self.push(c),
+                0xD800..=0xDFFF => self.push_ascii(&format!("\\u{c:04x}")),
+                _ => self.push(c),
+            }
+        }
+        self.push(34);
+    }
+    /// Un entero en decimal, sin crear antes su cadena.
+    #[inline]
+    pub fn push_int(&mut self, n: i64) {
+        let mut out = [0; 20];
+        let len = int_len(n);
+        write_int(n, &mut out[..len]);
+        match self {
+            StrBuf::L1(v) => v.extend(out[..len].iter().copied()),
+            StrBuf::U16(v) => v.extend(out[..len].iter().map(|&c| u16::from(c))),
         }
     }
     pub fn push_view(&mut self, s: View<'_>) {
@@ -509,6 +609,39 @@ mod tests {
             View::L1(x) => x.as_ptr().addr(),
             View::U16(x) => x.as_ptr().addr(),
         }
+    }
+
+    /// Los enteros escritos sin crear su cadena dicen lo mismo que la biblioteca estandar, solos
+    /// (`push_int`, en un texto estrecho y en uno ancho) y junto a otra cadena (`join_int`).
+    #[test]
+    fn un_entero_se_escribe_sin_cadena_intermedia() {
+        let mut cases = vec![0, i64::MAX, i64::MIN];
+        for p in 0..19 {
+            let t = 10i64.pow(p);
+            cases.extend([t - 1, t, t + 1, -t, 1 - t]);
+        }
+        let prefix = Str::from_l1(b"k");
+        for n in cases {
+            for wide in [false, true] {
+                let mut b = StrBuf::new();
+                if wide {
+                    b.push(0x20AC);
+                }
+                b.push_int(n);
+                let want = format!("{}{n}", if wide { "\u{20AC}" } else { "" });
+                assert!(b.finish() == Str::from_utf8(&want), "{n}");
+            }
+            for int_first in [false, true] {
+                let want = if int_first { format!("{n}k") } else { format!("k{n}") };
+                let got = prefix.join_int(n, int_first);
+                assert_eq!(got.map(|s| s.to_string()), (want.len() <= INLINE).then_some(want), "{n}");
+            }
+        }
+        // Lo justo para la celda, una unidad de mas, y las cadenas que no toca.
+        let long = Str::from_l1(&[b'a'; INLINE - 2]);
+        assert_eq!(long.join_int(42, false).map(|s| s.len()), Some(INLINE));
+        assert!(long.join_int(-42, false).is_none());
+        assert!(Str::EMPTY.join_int(1, false).is_none() && Str::from_u16(&[0x20AC]).join_int(1, true).is_none());
     }
 
     /// Un trozo grande comparte la memoria de la entera (antes se copiaba) y un trozo de un trozo

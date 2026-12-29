@@ -53,6 +53,8 @@ Chromium is a reference for architecture and behavior, never a dependency.
    - `sillar-sys-a11y`: what screen readers ask the system for (UI Automation on Windows), and nothing else.
    - `sillar-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
      system, so it works the same on Windows and Linux.
+   - `sillar-js-mem`: the one-pointer vector that lets a JavaScript object keep its first properties inside itself. Only
+     memory: `no_std`, no operating system.
    - `sillar-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
 
    Every other crate inherits `unsafe_code = "forbid"` from the workspace lints, and `cargo x comprobar` rejects

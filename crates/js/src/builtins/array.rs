@@ -598,6 +598,17 @@ pub(crate) fn join_with(rt: &mut Runtime, o: ObjId, len: usize, sep: &Str, local
             if i > 0 {
                 buf.push_str(sep);
             }
+            // Lo habitual, una cadena plana guardada en el array: se anade desde donde esta, sin
+            // tomar una copia. Lo demas (huecos, ropes, otros valores) va por el camino general.
+            if locale.is_none()
+                && let Some(s) = rt.heap.elem(o, i).as_str()
+                && let Some(s) = rt.heap.str_flat(s)
+            {
+                buf.push_str(s);
+                rt.check_str_len(buf.len())?;
+                rt.work(64)?;
+                continue;
+            }
             let v = rt.elem(o, i)?;
             if !v.is_nullish() {
                 let s = if let Some(args) = locale {

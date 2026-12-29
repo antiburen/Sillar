@@ -623,6 +623,7 @@ dependencies = [
  "sillar-intl",
  "sillar-js-base",
  "sillar-js-compiler",
+ "sillar-js-mem",
  "sillar-js-syntax",
  "sillar-shmem",
  "sillar-sys",
@@ -641,6 +642,10 @@ dependencies = [
  "sillar-js-base",
  "sillar-js-syntax",
 ]
+
+[[package]]
+name = "sillar-js-mem"
+version = "0.1.0"
 
 [[package]]
 name = "sillar-js-syntax"

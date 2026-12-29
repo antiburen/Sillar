@@ -36,6 +36,7 @@ Str:: fn from_u16(u: &[u16]) -> Str
 Str:: fn from_utf8(s: &str) -> Str
 Str:: fn is_wide(&self) -> bool
 Str:: fn join_inline(a: &Str, b: &Str) -> Option<Str>
+Str:: fn join_int(&self, n: i64, int_first: bool) -> Option<Str>
 Str:: fn len(&self) -> usize
 Str:: fn new_bytes(&self) -> usize
 Str:: fn owned(self) -> Str
@@ -49,6 +50,8 @@ StrBuf:: fn push(&mut self, u: u16)
 StrBuf:: fn push_ascii(&mut self, s: &str)
 StrBuf:: fn push_buf(&mut self, b: &StrBuf)
 StrBuf:: fn push_char(&mut self, c: u32)
+StrBuf:: fn push_int(&mut self, n: i64)
+StrBuf:: fn push_quoted(&mut self, s: View<'_>)
 StrBuf:: fn push_str(&mut self, s: &Str)
 StrBuf:: fn push_view(&mut self, s: View<'_>)
 StrBuf:: fn with_capacity(n: usize) -> StrBuf
@@ -58,6 +61,7 @@ Value:: const NULL: Value = Value(SPECIAL | 1)
 Value:: const TERMINATE: Value = Value(SPECIAL | 5)
 Value:: const TRUE: Value = Value(SPECIAL | 3)
 Value:: const UNDEFINED: Value = Value(SPECIAL)
+Value:: const VACANT: Value = Value(SPECIAL | 6)
 Value:: fn as_bool(self) -> Option<bool>
 Value:: fn as_cell(self) -> Option<CellId>
 Value:: fn as_index(self) -> Option<u32>
@@ -172,6 +176,8 @@ strings: Str::Slice(Rc<Slice>)
 strings: Str::U16(u32, Rc<[u16]>)
 strings: StrBuf::L1(Vec<u8>)
 strings: StrBuf::U16(Vec<u16>)
+strings: Unit: fn text(s: &[Self]) -> Str
+strings: Unit: fn view(s: &[Self]) -> View<'_>
 strings: View::L1(&'a [u8])
 strings: View::U16(&'a [u16])
 strings: enum Str
@@ -181,6 +187,7 @@ strings: fn is_newline(c: u16) -> bool
 strings: fn is_space(c: u16) -> bool
 strings: fn trim(s: &Str, start: bool, end: bool) -> Str
 strings: struct Slice
+strings: trait Unit: Copy + Into<u16>
 value: PropKey::Index(u32)
 value: PropKey::Str(StrId)
 value: PropKey::Sym(SymId)

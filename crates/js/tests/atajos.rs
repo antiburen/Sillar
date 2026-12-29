@@ -572,3 +572,81 @@ fn campos_de_clase_y_super() {
         ("class S { static [Symbol.for('s')]() { return 1 } } class T extends S { static f() { return super[Symbol.for('s')]() } } T.f()", "1"),
     ]);
 }
+
+/// Cadena y entero se unen en una sola cadena: igual que pasando el numero a texto antes.
+#[test]
+fn cadena_y_numero_seguidos() {
+    check(&[
+        ("const f = (s, n) => s + n + '|' + (n + s); f('k', 7) + f('k', -7) + f('k', -0) + f('k', 255) + f('k', 256)", "k7|7kk-7|-7kk0|0kk255|255kk256|256k"),
+        (
+            "const f = (s, n) => s + n; [f('k', 1.5), f('k', NaN), f('k', -Infinity), f('k', 1e21), f('k', 2 ** 53), f('k', 2 ** 63), f('k', 1e15)].join()",
+            "k1.5,kNaN,k-Infinity,k1e+21,k9007199254740992,k9223372036854776000,k1000000000000000",
+        ),
+        ("const f = (s, n) => s + n; f('', 1000) + f('ñ', 1000) + f('€', 1000) + (1000 + 'é')", "1000ñ1000€10001000é"),
+        (
+            "const f = (s, n) => s + n; const a = 'abcdefghijklmnopqr'; [f(a, 1234), f(a, 12345), f(a, -123), f(a, -1234)].map(x => x + ':' + x.length).join()",
+            "abcdefghijklmnopqr1234:22,abcdefghijklmnopqr12345:23,abcdefghijklmnopqr-123:22,abcdefghijklmnopqr-1234:23",
+        ),
+        // Una cadena larga es un rope pendiente.
+        ("let s = 'x'.repeat(600) + 'y'.repeat(600); s = s + 5; [s.length, s.slice(-3)].join()", "1201,yy5"),
+        (
+            "const m = new Map(); for (let i = 0; i < 3000; i++) { const k = 'k' + i % 700; m.set(k, (m.get(k) || 0) + 1) } [m.size, m.get('k0'), m.get('k' + 699)].join()",
+            "700,5,4",
+        ),
+    ]);
+}
+
+/// `JSON.parse` se compila para texto estrecho y ancho, y adivina la clave siguiente: en los dos
+/// sale lo mismo, tambien cuando la adivinada no es la del texto.
+#[test]
+fn json_estrecho_y_ancho() {
+    let cases = [
+        r#"[{"id":1,"name":"a"},{"id":2,"name":"b"},{"id":3,"nam":"c"},{"id":4,"names":"d"},{"ix":5,"name":"e"}]"#,
+        r#"[{"ab":1},{"a\u0062":2},{"a\\b":3},{"a\\b":4},{"a\"":5},{"a\"":6},{"":7},{"":8},{"é":9},{"é":10}]"#,
+        r#"[0,-0,7,-7,123456789012345,1234567890123456,1.5,-2.5e-3,1E+2,"",true,false,null,[[],{}],"x\ny","ñ"]"#,
+    ];
+    for text in cases {
+        // Con una cadena ancha delante, todo el texto es de 16 bits.
+        let src = format!(
+            "const t = String.raw`{text}`; const w = '[\"€\",' + t + ']'; const a = JSON.stringify(JSON.parse(t)); \
+             [a === JSON.stringify(JSON.parse(w)[1]), a === JSON.stringify(JSON.parse(t, (k, v) => v)), a === JSON.stringify(JSON.parse(w, function (k, v, c) {{ return v }})[1])].join()"
+        );
+        assert_eq!(ev(&src), "true,true,true", "{text}");
+    }
+    check(&[
+        // Una clave anterior con un caracter que en el texto tendria que ir escapado no vale sin escapar.
+        (
+            r#"const bad = ['[{"a\\\\b":1},{"a\\b":2}]', '[{"a\\nb":1},{"a\nb":2}]']; bad.map(t => { try { return Object.keys(JSON.parse(t)[1]).join().length } catch (e) { return e.name } }).join()"#,
+            "2,SyntaxError",
+        ),
+        (r#"try { JSON.parse('["€", "a' + String.fromCharCode(1) + '"]') } catch (e) { e.name }"#, "SyntaxError"),
+        (r#"try { JSON.parse('"ab') } catch (e) { e.message }"#, "Unterminated string in JSON at position 3 (line 1 column 4)"),
+        (r#"JSON.parse('["€", -12.5e1]')[1]"#, "-125"),
+    ]);
+}
+
+#[test]
+fn json_stringify_de_numeros_y_claves() {
+    check(&[
+        (
+            "JSON.stringify([0, -0, 5, -5, 255, 256, 999999999999999, -999999999999999, 1e15, 2 ** 63, 0.5, -1.25, 1e21, NaN, -Infinity])",
+            "[0,0,5,-5,255,256,999999999999999,-999999999999999,1000000000000000,9223372036854776000,0.5,-1.25,1e+21,null,null]",
+        ),
+        ("JSON.stringify([-12, '€', 34])", "[-12,\"€\",34]"),
+        (r#"const o = {'a"b': 1, 'é': undefined, '€': -2}; JSON.stringify([o, o])"#, r#"[{"a\"b":1,"€":-2},{"a\"b":1,"€":-2}]"#),
+        ("JSON.stringify([{a: 1, b: () => 0, c: 2}], null, 1)", "[\n {\n  \"a\": 1,\n  \"c\": 2\n }\n]"),
+    ]);
+}
+
+/// `join` anade las cadenas del array sin copiarlas antes; huecos, prototipos y demas, como siempre.
+#[test]
+fn join_de_cadenas_y_de_lo_demas() {
+    check(&[
+        ("const long = 'x'.repeat(600) + 'y'.repeat(600); ['a', long, '€', , null, undefined, 3, ''].join('-').length", "1210"),
+        ("Array.prototype[1] = 'p'; const r = ['a', , 'c'].join(); delete Array.prototype[1]; r", "a,p,c"),
+        ("const a = ['a', 'b', 'c']; Object.defineProperty(a, 1, {get() { a[2] = 'z'; return 'g' }}); a.join('')", "agz"),
+        ("const a = [{toString() { a[1] = 'n'; return 'o' }}, 'v']; a.join()", "o,n"),
+        ("Array.prototype.join.call({length: 3, 0: 'a', 2: 'c'}, '+')", "a++c"),
+        ("['a b  c'.split(' ').join('|'), 'abc'.split('c').join('|')].join()", "a|b||c,ab|"),
+    ]);
+}
