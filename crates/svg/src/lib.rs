@@ -645,8 +645,9 @@ impl<'a> Renderer<'a> {
             return Some(v.to_string());
         }
         let e = self.doc.element(n)?;
-        // Con estilo calculado manda la cascada, que ya cuenta los atributos (y sus `var()`).
-        if matches!(name, "display" | "opacity")
+        // Con estilo calculado manda la cascada, que ya cuenta los atributos (y sus `var()`). El `none`
+        // que la hoja del navegador da a lo que solo se define no quita la caja a lo de dentro.
+        if (name == "opacity" || name == "display" && !matches!(&*e.name.as_str(), "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern"))
             && let Some(st) = self.computed(n)
         {
             return match name {
@@ -970,8 +971,9 @@ impl<'a> Renderer<'a> {
         if mask.is_some() {
             self.out.push_layer(1.0, BlendMode::Normal, Vec::new());
         }
-        let own = self.prop(n, "opacity").and_then(|v| opacity(&v));
-        let alpha = own.or(computed.as_ref().map(|s| s.effects.opacity.0)).unwrap_or(1.0);
+        // La de la cascada, en un `<foreignObject>`, ya la aplica su caja.
+        let boxed = &*name == "foreignObject" && computed.is_some() && self.animated(n, "opacity").is_none();
+        let alpha = if boxed { 1.0 } else { self.prop(n, "opacity").and_then(|v| opacity(&v)).unwrap_or(1.0) };
         if alpha < 1.0 {
             self.out.push_layer(alpha, BlendMode::Normal, Vec::new());
         }

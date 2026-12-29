@@ -1651,6 +1651,8 @@ fn svg_foreign_object_holds_html() {
     t.js("f.setAttribute('width', 100); f.setAttribute('height', 40); f.setAttribute('opacity', '0.5'); d.style.background = 'blue'; 0");
     let px = raster(&t.paint(), W, H);
     assert_eq!(pixel(&px, W, 230, 50), (127, 0, 128));
+    t.js("f.removeAttribute('opacity'); f.style.opacity = 0.5; 0");
+    assert_eq!(pixel(&raster(&t.paint(), W, H), W, 230, 50), (127, 0, 128));
     t.js("f.remove(); 0");
     assert_eq!(pixel(&raster(&t.paint(), W, H), W, 165, 50), (255, 0, 0));
 }
