@@ -104,7 +104,7 @@ jobs:
           ## Try it
           **Windows 11, 64-bit.** Two downloads, the same browser:
           - `sillar-*-windows-x64.zip` needs no installation: extract it and run `sillar.exe`.
-          - `sillar-setup-*-windows-x64.exe` installs it for your user, without administrator rights.
+          - `sillar-setup-*-windows-x64.exe` installs it for your user, without administrator rights, and keeps itself up to date.
 
           **Linux preview.** Ubuntu 22.04 or later, or Debian 12, 64-bit, on Wayland:
           `sudo apt install ./sillar_*_amd64.deb`

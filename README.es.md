@@ -11,7 +11,7 @@ que Chrome.**
 
 ### [Descargar para Windows](https://github.com/sillar-dev/Sillar/releases/latest) · [Versión preliminar para Linux (.deb)](https://github.com/sillar-dev/Sillar/releases/latest) · [sillar.dev](https://sillar.dev/es)
 
-Descomprime y abre `sillar.exe`: un solo archivo de 36 MB, sin instalar nada. *[Read in English](README.md)*
+Descomprime y abre `sillar.exe`: un solo archivo, sin instalar nada. O usa el instalador, que se mantiene al día solo. *[Read in English](README.md)*
 
 <p align="center">
   <a href="https://sillar.dev/es"><img src="docs/escaparate/demo.webp" width="960" alt="Sillar abriendo GitHub, Desmos, Google Maps, una escena de three.js, VS Code, Photopea, un PDF y un vídeo de YouTube, uno tras otro"></a>
@@ -77,6 +77,8 @@ Cómo se han medido las cifras de Linux y cómo repetirlas: [bench/](bench/).
 ## Lo que aún no hace
 
 - **Las aplicaciones web pesadas van más lentas que en Chrome.** JavaScript se interpreta: no hay JIT.
+- **Solo se actualiza sola la copia instalada de Windows.** El zip únicamente avisa de que hay versión nueva, y el `.deb`
+  no lo mira. Sillar pregunta a GitHub una vez al día, sin ningún identificador tuyo; se apaga en Configuración.
 - **Sin videollamadas, extensiones ni DRM** (o sea, sin Netflix).
 - **Windows todavía ayuda** con H.264, HEVC y AAC, con TLS y los certificados, y al compilar los sombreadores.
 - **En Linux es una versión preliminar.** Sin tarjeta gráfica, WebGL, H.264 ni AAC, y no abre las webs que solo hablan

@@ -11,7 +11,7 @@ half the memory Chrome does.**
 
 ### [Download for Windows](https://github.com/sillar-dev/Sillar/releases/latest) · [Linux preview (.deb)](https://github.com/sillar-dev/Sillar/releases/latest) · [sillar.dev](https://sillar.dev)
 
-Unzip it and run `sillar.exe`: one file of 36 MB, nothing to install. *[Leer en español](README.es.md)*
+Unzip it and run `sillar.exe`: one file, nothing to install. Or use the installer, which keeps itself up to date. *[Leer en español](README.es.md)*
 
 <p align="center">
   <a href="https://sillar.dev"><img src="docs/escaparate/demo.webp" width="960" alt="Sillar opening GitHub, Desmos, Google Maps, a three.js scene, VS Code, Photopea, a PDF and a YouTube video, one after another"></a>
@@ -77,6 +77,8 @@ How the Linux figures were measured, and how to repeat them: [bench/](bench/).
 ## What it cannot do yet
 
 - **Heavy web apps are slower than in Chrome.** JavaScript is interpreted: there is no JIT.
+- **Updates are automatic only in the installed Windows copy.** The zip just tells you there is a new version, and the
+  `.deb` does not check. Sillar asks GitHub once a day, with no identifier of yours; you can turn it off in Settings.
 - **No video calls, no extensions, no DRM** (so no Netflix).
 - **Windows still helps** with H.264, HEVC and AAC decoding, TLS and certificates, and shader compilation.
 - **Linux is a preview.** No GPU, no WebGL, no H.264 or AAC, and sites that only speak TLS 1.2 do not open. It uses our
