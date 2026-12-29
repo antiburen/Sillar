@@ -6,6 +6,7 @@ use crate::app::nav::ErrorKind;
 use crate::app::tab::{Transition, View};
 use crate::app::window::Focus;
 use crate::app::{self, App};
+use crate::host::GoneReason;
 use sillar_headless::{Command, Launch, MAX_TABS, Shell, TabState};
 use sillar_protocol::DialogKind;
 use sillar_sys::window::{EventLoop, WindowEvent};
@@ -70,6 +71,9 @@ impl Shell for Adapter<'_> {
                 View::Error(ErrorKind::Net { code, .. }) => Some(code.to_string()),
                 View::Error(ErrorKind::Cert { .. }) => Some("certificate error".into()),
                 View::Error(ErrorKind::HttpWarning) => Some("the site has no HTTPS".into()),
+                View::Error(ErrorKind::Crashed(GoneReason::LaunchFailed(why))) => Some(format!("its isolated process could not start: {why}")),
+                View::Error(ErrorKind::Crashed(GoneReason::OutOfMemory)) => Some("the page ran out of memory".into()),
+                View::Error(ErrorKind::Crashed(_)) => Some("the page's process closed unexpectedly".into()),
                 View::Error(e) => Some(format!("{e:?}")),
                 _ => None,
             },

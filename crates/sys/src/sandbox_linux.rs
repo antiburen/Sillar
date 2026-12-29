@@ -253,6 +253,17 @@ pub fn is_sandboxed_child() -> bool {
 /// En Linux no hay dialogos de error que callar.
 pub fn quiet_errors() {}
 
+/// La biblioteca de C desde glibc 2.42 pone la guarda de la pila de cada hilo con
+/// `MADV_GUARD_INSTALL`. En un nucleo sin ese consejo (antes de Linux 6.13) quita los permisos de la
+/// guarda con `mprotect`, que el aislamiento niega: ese hilo no se crea, pero desde entonces todas
+/// las pilas se piden por la via de siempre, que si vale. Este hilo, que no hace nada, es el que se
+/// pierde.
+fn learn_stack_guards() {
+    if let Ok(thread) = std::thread::Builder::new().stack_size(64 << 10).spawn(|| {}) {
+        let _ = thread.join();
+    }
+}
+
 /// Toma el canal heredado del padre. Solo funciona una vez y en un hijo que ya se ha aislado.
 pub fn child_channel(limits: Limits) -> io::Result<Channel> {
     static TAKEN: AtomicBool = AtomicBool::new(false);
@@ -263,6 +274,7 @@ pub fn child_channel(limits: Limits) -> io::Result<Channel> {
     if TAKEN.swap(true, Ordering::AcqRel) {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, "canal ya tomado"));
     }
+    learn_stack_guards();
     // SAFETY: la entrada de antes de `main` comprobo que este descriptor es el heredado, y solo se
     // toma una vez.
     let socket = unsafe { OwnedFd::from_raw_fd(jail::CHANNEL_FD as i32) };

@@ -1812,8 +1812,13 @@ impl App {
         let tab = self.windows[w].tabs[t].id;
         self.docpip_opener_loads(tab);
         let Some(doc) = self.s.procs.load_document(page, &head, referrer, history_length) else {
+            // Su proceso ha muerto nada mas nacer: la pestana aun no lo tiene y no le llegara el aviso.
             let _ = decide.send(Decision::Cancel);
-            return;
+            if self.windows[w].tabs[t].page != Some(page) {
+                self.s.procs.close_page(page);
+            }
+            let tr = self.windows[w].tabs[t].nav.as_ref().map_or(Transition::Typed, |n| n.transition);
+            return self.show_error(w, t, head.url.clone(), ErrorKind::Crashed(GoneReason::Crashed(None)), tr);
         };
         let win = &mut self.windows[w];
         let tb = &mut win.tabs[t];

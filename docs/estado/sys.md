@@ -43,7 +43,7 @@ pueden aislar. Las demás que abren ventana corren sin escritorio con `cargo x c
 Sin pantalla (`window::set_headless(true)` antes de crear nada) no hace falta Wayland ni D-Bus: las ventanas
 quedan en memoria (escala 1, monitor de 1920x1080, 60 fotogramas por segundo), el portapapeles tambien, y los
 portales, MPRIS y el sonido contestan que no hay. No hay entrada ni minimizado; maximizar y pantalla completa no
-cambian el tamano, y al cerrar la ventana con el foco no lo recibe otra. En Windows aun no hace nada. Las pruebas
+cambian el tamano, y al cerrar la ventana con el foco no lo recibe otra. En Windows las ventanas existen sin ensenarse. Las pruebas
 arrancan asi el navegador con `SILLAR_SIN_PANTALLA` (`cargo test -p sillar --test linux_headless`).
 
 Un segundo arranque con el mismo perfil le pasa la dirección al que está abierto por un socket de `XDG_RUNTIME_DIR`
@@ -51,6 +51,11 @@ Un segundo arranque con el mismo perfil le pasa la dirección al que está abier
 la ventana al frente si el compositor lo admite. `navigator.mediaDevices`, la geolocalización, los mandos y las voces
 existen y contestan que no hay ninguno.
 La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Downloads`.
+
+Con glibc 2.42 o posterior sobre un núcleo anterior a 6.13 (Ubuntu 26.04 en WSL o en un contenedor) el primer hilo de un
+proceso encerrado no se puede crear; `sandbox::child_channel` gasta uno para que los demás valgan. Un proceso encerrado
+que cree hilos antes de tomar su canal no llega a tiempo: ahí `cargo test -p sillar-sys --test sandbox_linux` falla, porque
+el arnés de pruebas los crea.
 
 No soportado o pendiente:
 - Linux: la clave de lo sellado del perfil va en un archivo que solo lee el usuario (ver [crypto](crypto.md)), así que
