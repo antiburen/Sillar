@@ -10,11 +10,11 @@ test262 intl402 2758
 
 # web-platform-tests en el arnes de sillar-webapi (subpruebas superadas por carpeta).
 wpt-webapi IndexedDB 1339
-wpt-webapi dom 6333
+wpt-webapi dom 6352
 wpt-webapi domparsing 545
-wpt-webapi html/dom 61869
+wpt-webapi html/dom 61878
 # `reflection-original.html`, que no usa testharness.js: comprobaciones superadas segun su propio arnes.
-wpt-webapi html/dom/reflection-original.html 174712
+wpt-webapi html/dom/reflection-original.html 174722
 # `urlpattern`: faltan las propuestas `compareComponent` y `generate`, que no se han hecho.
 wpt-webapi urlpattern 758
 # `cookiestore`: faltan `cookiechange`, `registration.cookies` y las que piden los scripts del servidor de
@@ -24,30 +24,30 @@ wpt-webapi cookiestore 106
 # web-platform-tests a traves del motor (crates/engine/tests/wpt.rs): subpruebas superadas por carpeta en los
 # archivos que terminan (los que se cuelgan no cuentan: lo que suman antes depende de la maquina), con el servidor
 # de WPT del arnes (crates/engine/tests/wptserve). Medido dos veces con 24 hilos; se fija el menor.
-wpt-engine media-source 598
+wpt-engine media-source 599
 wpt-engine html/semantics/embedded-content/media-elements 637
 # `fetch` baja de 4127 a 4102 sin perder nada real: 98 subpruebas de `h1-parsing` pasaban por casualidad (este
 # arnes no carga marcos y `contentDocument` daba `null`, lo que esperan de un error de red; ahora da el documento
 # inicial, como los navegadores). En las demas carpetas suben 73.
-wpt-engine fetch 6084
+wpt-engine fetch 6095
 wpt-engine streams 2803
-wpt-engine xhr 1695
-wpt-engine url 11666
+wpt-engine xhr 1698
+wpt-engine url 11674
 # `urlpattern`, con las variantes de worker. Faltan las propuestas `compareComponent` y `generate`, y el archivo del
 # marco desconectado: el arnes no dispara `load` en un marco con `srcdoc`.
 wpt-engine urlpattern 1514
 wpt-engine cookiestore 172
 wpt-engine encoding 240800
 wpt-engine css/cssom 3625
-wpt-engine css/cssom-view 1699
+wpt-engine css/cssom-view 1715
 wpt-engine pointerevents 701
 wpt-engine uievents 273
-wpt-engine custom-elements 3649
-wpt-engine shadow-dom 8780
-wpt-engine web-animations 3414
-wpt-engine intersection-observer 308
+wpt-engine custom-elements 3670
+wpt-engine shadow-dom 8781
+wpt-engine web-animations 3417
+wpt-engine intersection-observer 309
 wpt-engine resize-observer 98
-wpt-engine html/webappapis 2756
+wpt-engine html/webappapis 2758
 wpt-engine websockets 1718
 wpt-engine workers 731
 wpt-engine webstorage 1240
@@ -69,7 +69,7 @@ wasm-spec legacy 164
 wasm-threads threads 456
 # web-platform-tests a traves del motor (crates/engine/tests/wpt.rs): WebCryptoAPI. Medido 51272 con las operaciones en
 # hilos y las variantes del arnes; el minimo deja margen por los plazos de los workers del arnes segun la carga.
-wpt-engine WebCryptoAPI 53132
+wpt-engine WebCryptoAPI 53137
 wpt-engine resource-timing 220
 wpt-engine wasm/jsapi 2078
 
@@ -109,7 +109,7 @@ wpt-browser html/semantics/embedded-content/the-iframe-element 146
 wpt-browser webmessaging 264
 # En `html/browsers/history`, cinco de `same-hash.html` caen con la maquina cargada (dan 10 ms al desplazamiento):
 # el minimo no los cuenta.
-wpt-browser html/browsers/history 432
+wpt-browser html/browsers/history 433
 wpt-browser navigation-api 388
 
 # Suites de Khronos de WebGL a traves del motor, en WARP (crates/engine/tests/webgl_cts.rs):

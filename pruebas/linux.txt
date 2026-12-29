@@ -156,6 +156,7 @@ sillar --test speech | * | compositor userns | abre el navegador: hacen falta un
 sillar --test sync_xhr | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test time_zone | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test tooltips | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test updates | restart_to_update_and_what_the_bar_tells | siempre | en Linux actualiza el gestor de paquetes: no hay version que poner al reiniciar
 sillar --test updates | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test uploads | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test video_decoder | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
