@@ -406,7 +406,8 @@ impl PImage {
         if self.quality == ImageQuality::High && scale > 1.5 {
             let level = (scale.log2().floor() as usize).max(1);
             let m = mips(img);
-            if let Some(l) = m.get(level.min(m.len()) - 1) {
+            // Una imagen de un pixel no tiene niveles.
+            if let Some(l) = level.min(m.len()).checked_sub(1).and_then(|i| m.get(i)) {
                 data = &l.2;
                 w = l.0;
                 h = l.1;
