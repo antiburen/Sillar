@@ -6,7 +6,8 @@
 </p>
 
 **Sillar is a complete web browser written from scratch in Rust: 951,214 lines, 157 crates of our own and not a single
-third-party one. One person directs it and AI agents write the code. The first commit was on 15 December 2026.**
+third-party one. It opens Google Maps, VS Code, Photopea and YouTube in 4K, and with four tabs open it uses less than
+half the memory Chrome does.**
 
 ### [Download for Windows](https://github.com/sillar-dev/Sillar/releases/latest) · [Linux preview (.deb)](https://github.com/sillar-dev/Sillar/releases/latest) · [sillar.dev](https://sillar.dev)
 
@@ -33,7 +34,7 @@ line is in this repository. `Cargo.lock` lists 157 packages, and all 157 are our
 | **WebAssembly** | Interpreter with SIMD, threads, exceptions and GC. Passes the whole core specification suite. |
 | **CSS** | Grid, flexbox, container queries, cascade layers, view transitions, scroll-driven animations. |
 | **Graphics** | Canvas 2D, SVG, WebGL 1 and 2 (over 99 % of the Khronos conformance checks). |
-| **Media** | YouTube in 4K at 60 frames per second: 1 frame dropped out of 2,381. Our own VP9, VP8, Opus, Vorbis, FLAC and MP3 decoders; the graphics card takes over for 4K. |
+| **Media** | YouTube in 4K at 60 frames per second. Our own VP9, VP8, Opus, Vorbis, FLAC and MP3 decoders; the graphics card takes over for 4K. |
 | **PDF** | A built-in viewer that runs in its own sandboxed process. |
 | **The browser** | Tabs, profiles, incognito, downloads, passwords, passkeys, back-forward cache. |
 

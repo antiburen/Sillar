@@ -5,8 +5,9 @@
   </picture>
 </p>
 
-**Sillar es un navegador web completo escrito desde cero en Rust: 951.214 líneas, 157 crates propios y ninguno de
-terceros. Lo dirige una persona y el código lo escriben agentes de IA. El primer commit es del 15 de diciembre de 2026.**
+**Sillar es un navegador web completo escrito desde cero en Rust: 951.214 líneas, 157 crates propios y ninguno
+de terceros. Abre Google Maps, VS Code, Photopea y YouTube en 4K, y con cuatro pestañas gasta menos de la mitad de memoria
+que Chrome.**
 
 ### [Descargar para Windows](https://github.com/sillar-dev/Sillar/releases/latest) · [Versión preliminar para Linux (.deb)](https://github.com/sillar-dev/Sillar/releases/latest) · [sillar.dev](https://sillar.dev/es)
 
@@ -33,7 +34,7 @@ está en este repositorio. `Cargo.lock` tiene 157 paquetes y los 157 son nuestro
 | **WebAssembly** | Intérprete con SIMD, hilos, excepciones y GC. Pasa entera la batería de la especificación básica. |
 | **CSS** | Grid, flexbox, container queries, capas, transiciones de vista y animaciones con el desplazamiento. |
 | **Gráficos** | Canvas 2D, SVG, WebGL 1 y 2 (más del 99 % de las comprobaciones de conformidad de Khronos). |
-| **Vídeo y sonido** | YouTube en 4K a 60 fotogramas por segundo: 1 fotograma perdido de 2.381. Descodificadores propios de VP9, VP8, Opus, Vorbis, FLAC y MP3; en 4K ayuda la tarjeta gráfica. |
+| **Vídeo y sonido** | YouTube en 4K a 60 fotogramas por segundo. Descodificadores propios de VP9, VP8, Opus, Vorbis, FLAC y MP3; en 4K ayuda la tarjeta gráfica. |
 | **PDF** | Visor propio en su propio proceso aislado. |
 | **El navegador** | Pestañas, perfiles, incógnito, descargas, contraseñas, passkeys y vuelta atrás instantánea. |
 
