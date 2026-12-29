@@ -49,6 +49,9 @@ fn run(cx: &Cx, d: u64, c: Cmd) -> bool {
 }
 
 fn v2need(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) -> Res<()> {
+    if call.args.len() >= n {
+        return Ok(());
+    }
     need(cx, rt, call, n, &format!("{what}' on 'WebGL2RenderingContext"))
 }
 
@@ -1313,7 +1316,7 @@ fn attrib_i(cx: &Cx, rt: &mut Runtime, call: &CallInfo, signed: bool, vector: bo
     let index = a_u32(cx, rt, call, 0)?;
     let mut v = [0u32; 4];
     if vector {
-        let Some(list) = number_window(cx, rt, call, 1, 2, false, d)? else { return UNDEF };
+        let Some(list) = number_window(cx, rt, call, 1, 2, false, 4, d)? else { return UNDEF };
         if list.len() < 4 {
             return err(cx, d, GlError::InvalidValue);
         }
@@ -1333,8 +1336,8 @@ fn clear_buffer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: u8) -> HostRes
     v2need(cx, rt, call, 3, what)?;
     let buffer = a_u32(cx, rt, call, 0)?;
     let db = a_i32(cx, rt, call, 1)?;
-    let Some(list) = number_window(cx, rt, call, 2, 3, kind == 0, d)? else { return UNDEF };
     let need_n = if buffer == COLOR { 4 } else { 1 };
+    let Some(list) = number_window(cx, rt, call, 2, 3, kind == 0, need_n, d)? else { return UNDEF };
     if list.len() < need_n {
         return err(cx, d, GlError::InvalidValue);
     }

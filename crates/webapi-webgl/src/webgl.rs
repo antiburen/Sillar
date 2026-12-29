@@ -929,20 +929,25 @@ fn obj_id(cx: &Cx, d: u64, a: ObjArg) -> Option<u32> {
 
 /// [`number_list`] del argumento `at` seguido de `srcOffset` y `srcLength` (argumentos `off` y
 /// `off + 1`), copiando de un typed array solo ese tramo: con la memoria de WebAssembly la vista
-/// es el monton entero. `None`: error ya anotado.
+/// es el monton entero. De el, como mucho `most` elementos: lo que quien llama vaya a usar (sin
+/// `srcLength` el tramo llega hasta el final de la vista). `None`: error ya anotado.
 #[allow(clippy::too_many_arguments)]
-fn number_window(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: usize, off: usize, float: bool, d: u64) -> Res<Option<Vec<u32>>> {
+fn number_window(cx: &Cx, rt: &mut Runtime, call: &CallInfo, at: usize, off: usize, float: bool, most: usize, d: u64) -> Res<Option<Vec<u32>>> {
     let v = call.arg(at);
-    let want = if float { "Float32Array" } else { "Int32Array" };
-    if rt.typed_array_type(v) == Some(want)
+    if rt.typed_array_type(v).is_some_and(|t| is_words(t, float))
         && let Some(bytes) = rt.allow_shared_len(v)
     {
         let Some((from, n)) = v2::src_bounds(cx, rt, call, off, bytes / 4, d) else { return Ok(None) };
-        let b = rt.allow_shared_range(v, from * 4, n * 4).unwrap_or_default();
+        let b = rt.allow_shared_range(v, from * 4, n.min(most) * 4).unwrap_or_default();
         return Ok(Some(words(&b)));
     }
     let list = number_list(cx, rt, v, float)?;
     Ok(v2::src_range(cx, rt, call, off, list, d))
+}
+
+/// Los elementos de un typed array `t` ya son las palabras que se envian: reales, o enteros con o sin signo.
+fn is_words(t: &str, float: bool) -> bool {
+    if float { t == "Float32Array" } else { matches!(t, "Int32Array" | "Uint32Array") }
 }
 
 /// Palabras de 32 bits de unos bytes.
@@ -952,10 +957,7 @@ fn words(b: &[u8]) -> Vec<u32> {
 
 /// Lista de numeros de un typed array del tipo dado o de una secuencia.
 fn number_list(cx: &Cx, rt: &mut Runtime, v: Value, float: bool) -> Res<Vec<u32>> {
-    let want = if float { "Float32Array" } else { "Int32Array" };
-    if let Some(t) = rt.typed_array_type(v)
-        && t == want
-    {
+    if rt.typed_array_type(v).is_some_and(|t| is_words(t, float)) {
         let b = rt.allow_shared_bytes(v).unwrap_or_default();
         return Ok(words(&b));
     }
@@ -1228,12 +1230,12 @@ fn uniform(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: UKind, vector: bool
             });
             return UNDEF;
         }
-        let Some(list) = number_window(cx, rt, call, 2, 3, true, d)? else { return UNDEF };
+        let Some(list) = number_window(cx, rt, call, 2, 3, true, usize::MAX, d)? else { return UNDEF };
         if transpose { sillar_webgl::pixels::transpose(kind, list) } else { list }
     } else if vector {
         let float = matches!(kind, UKind::Float(_));
         if webgl2 {
-            let Some(list) = number_window(cx, rt, call, 1, 2, float, d)? else { return UNDEF };
+            let Some(list) = number_window(cx, rt, call, 1, 2, float, usize::MAX, d)? else { return UNDEF };
             list
         } else {
             number_list(cx, rt, call.arg(1), float)?
