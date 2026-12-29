@@ -273,6 +273,10 @@ pub struct Areas {
     /// Imagen actual de un lienzo con contexto WebGL, si lo tiene.
     pub webgl_snapshot: fn(&Cx, &mut Runtime, Value) -> Res<Option<crate::Bitmap>>,
     pub webgl_is_global: fn(&str) -> bool,
+    /// Un `<canvas>` transferido deja la capa que lo mostraba y pinta lo que se veia en ella.
+    pub placeholder_unlayer: fn(&Cx, NodeId, &crate::canvas::Placeholder),
+    /// Antes de imprimir: los `<canvas>` que van como capa entregan su imagen.
+    pub layer_print: fn(&Cx),
     /// `MediaSourceHandle` (area multimedia): si lo es, sacarlo para transferirlo y
     /// reconstruirlo al llegar.
     pub media_handle_is: fn(&Cx, &Runtime, Value) -> bool,
@@ -535,6 +539,8 @@ static SIN_AREAS: Areas = Areas {
     idl_apply: |_, _, _| Ok(()),
     webgl_context: |_, _, _, _, _, _| Ok(Value::NULL),
     webgl_snapshot: |_, _, _| Ok(None),
+    placeholder_unlayer: |_, _, _| {},
+    layer_print: |_| {},
     media_handle_is: |_, _, _| false,
     media_handle_export: |_, _, _| Ok(0),
     media_handle_import: |_, _, _| Ok(Value::NULL),

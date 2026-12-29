@@ -2263,6 +2263,15 @@ pub trait Host {
     fn gl_layers(&mut self) -> bool {
         false
     }
+    /// Pagina y documento de [`Host::webgl_backend`] ([`crate::WebGlBackend::scope`]).
+    fn gl_scope(&mut self) -> (u32, u64) {
+        (0, 0)
+    }
+    /// La ultima imagen presentada del contexto `ctx` de este documento (el de su capa, quiza de
+    /// un worker), pedida al proceso de GPU.
+    fn gl_still(&mut self, _ctx: u32) -> Option<crate::gl_backend::GlPixels> {
+        None
+    }
     /// El `<canvas>` muestra la capa `layer` del anfitrion (`None`: deja de mostrarla; su
     /// contenido vuelve a llegar por [`Host::canvas_frame`]). Si el anfitrion no puede ponerla
     /// (dentro de un giro, una capa con opacidad...), lo dice con `Window::gl_layers_changed`.

@@ -382,6 +382,14 @@ impl GlLink {
         }
     }
 
+    /// Lo ultimo presentado por el contexto `ctx` del documento, para el hilo del motor: el de
+    /// un `<canvas>` transferido, que quiza dibuja un worker.
+    pub fn shown(self: &Arc<Self>, page: PageId, doc: DocumentId, ctx: u32) -> Option<sillar_webapi::GlPixels> {
+        use sillar_webapi::WebGlBackend;
+        let me = self.clone();
+        sillar_webapi::RemoteGl::new(Box::new(move |m| me.on_engine(|| me.ask(page, doc, ctx, m.to_vec())))).shown_frame()
+    }
+
     /// Contexto nuevo para un documento, para el worker que lo pide: sus esperas no paran la
     /// pagina, asi que entrega todo como siempre.
     pub fn backend(self: &Arc<Self>, page: PageId, doc: DocumentId) -> Box<dyn sillar_webapi::WebGlBackend> {
@@ -389,7 +397,7 @@ impl GlLink {
         let (me, poster) = (self.clone(), self.clone());
         let gl = sillar_webapi::RemoteGl::new(Box::new(move |m| me.ask(page, doc, ctx, m.to_vec())))
             .with_post(Box::new(move |m| poster.post(page, doc, ctx, m.to_vec())));
-        Box::new(gl.with_layer(ctx))
+        Box::new(gl.with_layer(ctx).with_scope((page, doc)))
     }
 
     /// Como [`Self::backend`], para el hilo del motor: no presenta mientras el proceso de GPU
@@ -400,7 +408,7 @@ impl GlLink {
         let gl = sillar_webapi::RemoteGl::new(Box::new(move |m| me.on_engine(|| me.ask(page, doc, ctx, m.to_vec()))))
             .with_post(Box::new(move |m| poster.on_engine(|| poster.post(page, doc, ctx, m.to_vec()))))
             .with_ready(Box::new(|| super::formats::gate().ready()));
-        Box::new(gl.with_layer(ctx))
+        Box::new(gl.with_layer(ctx).with_scope((page, doc)))
     }
 
     fn context_id(&self) -> u32 {

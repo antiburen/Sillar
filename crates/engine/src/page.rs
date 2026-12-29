@@ -1497,6 +1497,7 @@ impl Page {
         d.js(|w| w.print_event(true));
         self.sync(host);
         let Some(d) = &mut self.doc else { return Err(PrintError::Unavailable) };
+        d.layer_stills();
         let now = d.now();
         let pages = d.view.print(d.dom.doc(), now, setup, stop);
         d.js(|w| w.print_event(false));

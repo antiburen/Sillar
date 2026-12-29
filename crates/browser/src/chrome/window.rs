@@ -250,6 +250,10 @@ pub struct BrowserWindow {
     pub gpu_retry: Option<Instant>,
     /// Solo cambio un fotograma de video que compone el proceso de GPU: se presenta sin pintar.
     pub gpu_video_dirty: bool,
+    /// Un lienzo en la GPU presento algo despues de la composicion de este refresco.
+    pub gl_waiting: bool,
+    /// Ya se compuso por un lienzo en la GPU desde el ultimo refresco.
+    pub gl_composed: bool,
     /// Videos (por reproductor) y lienzos WebGL (por contexto del proceso de GPU, con el bit 32)
     /// que compuso la GPU en el ultimo pintado y donde (para repintar su caja entera si cambia).
     pub gpu_video_boxes: Vec<(u64, SRect)>,
@@ -412,6 +416,8 @@ impl BrowserWindow {
             gpu_pending: None,
             gpu_retry: None,
             gpu_video_dirty: false,
+            gl_waiting: false,
+            gl_composed: false,
             gpu_video_boxes: Vec::new(),
             page_focus: None,
             reader: crate::reader::Reader::detached(),

@@ -1,5 +1,5 @@
-//! Ritmo de los fotogramas: avisa a los renderers que lo pidieron tras cada refresco del
-//! monitor. Sin peticiones, el hilo duerme.
+//! Ritmo de los fotogramas: avisa a quien lo pidio tras el siguiente refresco del monitor (los
+//! renderers, y el navegador para sus lienzos en la GPU). Sin peticiones, el hilo duerme.
 
 use sillar_protocol::{PageId, ToRenderer};
 use sillar_sys::ipc::AsyncChannel;
@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 const TOO_SOON: Duration = Duration::from_millis(2);
 const FALLBACK: Duration = Duration::from_millis(16);
 
-type Request = (Arc<AsyncChannel>, PageId);
+enum Request {
+    Renderer(Arc<AsyncChannel>, PageId),
+    Then(Box<dyn FnOnce() + Send>),
+}
 
 pub struct Vsync(Option<Sender<Request>>);
 
@@ -31,8 +34,13 @@ impl Vsync {
 
     pub fn request(&self, chan: Arc<AsyncChannel>, page: PageId) {
         if let Some(tx) = &self.0 {
-            let _ = tx.send((chan, page));
+            let _ = tx.send(Request::Renderer(chan, page));
         }
+    }
+
+    /// Llama a `then` desde el hilo del ritmo tras el siguiente refresco. Falso si no hay hilo.
+    pub fn after_refresh(&self, then: impl FnOnce() + Send + 'static) -> bool {
+        self.0.as_ref().is_some_and(|tx| tx.send(Request::Then(Box::new(then))).is_ok())
     }
 }
 
@@ -47,8 +55,11 @@ fn run(rx: &Receiver<Request>) {
         last = Instant::now();
         let mut done: Vec<Request> = vec![first];
         done.extend(rx.try_iter());
-        for (chan, page) in done {
-            let _ = chan.send(ToRenderer::FrameTick { page }.encode());
+        for r in done {
+            match r {
+                Request::Renderer(chan, page) => drop(chan.send(ToRenderer::FrameTick { page }.encode())),
+                Request::Then(then) => then(),
+            }
         }
     }
 }

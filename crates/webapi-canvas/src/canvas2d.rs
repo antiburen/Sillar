@@ -33,8 +33,7 @@ use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Niveles de `save()`.
 pub const MAX_STATE_DEPTH: usize = 1 << 12;
@@ -1493,7 +1492,8 @@ fn transfer_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     cx.slot_set(rt, el, "mode", Value::number(2.0))?;
     let (w, h) = element_size(cx, n);
-    let p = Arc::new(Placeholder { frame: Mutex::new(None), fresh: AtomicBool::new(false) });
+    let (scope, layers) = cx.with_host(|h, _| (h.gl_scope(), h.gl_layers()));
+    let p = Arc::new(Placeholder::new(scope, layers));
     cx.cv.placeholders.borrow_mut().push((n, p.clone()));
     let mut s = Surface::new(cx.cv.budget(), None);
     s.resize(cx, w, h);

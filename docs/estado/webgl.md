@@ -48,7 +48,9 @@ Fuentes de imagen: los `ImageBitmap` llevan su propia orientación y premultipli
 desempaquetado no se les aplican) y, con `premultiplyAlpha: "none"`, sus píxeles sin premultiplicar; `UNPACK_FLIP_Y`
 voltea la imagen entera antes de tomar el rectángulo de `UNPACK_SKIP_*`, y las imágenes del DOM valen para
 `texImage3D`. WebGL en `OffscreenCanvas`, en el hilo principal y en los workers (como fuente de imágenes, con
-`transferToImageBitmap` y, si viene de `transferControlToOffscreen`, dibujando su `<canvas>` al acabar cada tarea;
+`transferToImageBitmap` y, si viene de `transferControlToOffscreen`, dibujando su `<canvas>` al acabar cada tarea: como capa del proceso de GPU,
+igual que un `<canvas>` propio (sin leer la imagen ni pasar por el hilo de la página) y, si el anfitrión no puede
+ponerla (sin GPU, opacidad, giro, sin color liso debajo de un lienzo con alfa), leyendo cada fotograma;
 con sus eventos de pérdida y recuperación en el propio `OffscreenCanvas`). Vídeo como fuente (`crates/browser/tests/webgl.rs`, con un vídeo H.264 real): si lo decodifica la GPU,
 `texImage2D(video)` copia el fotograma de GPU a GPU dentro del proceso de GPU (NV12 a RGBA con el sombreador de la
 composición, en el nivel de la textura) y los lectores en CPU (`drawImage(video)`, `createImageBitmap`, captura) reciben

@@ -41,6 +41,7 @@ GpuWindow:: fn release_copy(&mut self)
 GpuWindow:: fn release_idle_copy(&mut self)
 GpuWindow:: fn up_to_date(&self) -> bool
 GpuWindow:: fn wants_redraw(&self) -> bool
+Vsync:: fn after_refresh(&self, then: impl FnOnce() + Send + 'static) -> bool
 Vsync:: fn new() -> Vsync
 Vsync:: fn request(&self, chan: Arc<AsyncChannel>, page: PageId)
 gpu: AdapterInfo.description: String

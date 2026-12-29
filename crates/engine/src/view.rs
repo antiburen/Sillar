@@ -1988,6 +1988,19 @@ fn note_restyled(styles: &StyleEngine, before: u64, due: &mut Option<Vec<NodeId>
 }
 
 impl View {
+    /// La imagen nueva de cada `<canvas>` (`None`: ya no muestra ninguna).
+    pub(crate) fn put_canvases(&self, frames: Vec<(NodeId, Option<sillar_webapi::Bitmap>)>) {
+        let mut map = self.shared.canvases.borrow_mut();
+        for (n, frame) in frames {
+            match frame.and_then(|f| crate::canvas2d::image_of(&f)) {
+                Some(img) => map.insert(n, img),
+                None => map.remove(&n),
+            };
+        }
+    }
+}
+
+impl View {
     /// El elemento esta cerca de lo visible.
     pub fn near_viewport(&self, n: NodeId) -> bool {
         // En un marco, ademas, el marco tiene que estar cerca de lo que se ve de la pestana.

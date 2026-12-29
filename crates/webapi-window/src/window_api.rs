@@ -690,6 +690,7 @@ fn print(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if save {
         let doc = cx.doc();
         let title = crate::document::title_of(cx, &doc, doc.root());
+        (crate::areas::areas().layer_print)(cx);
         cx.host().print_pages(Some(&doc), &title);
     }
     let after = before.and_then(|()| print_event(cx, rt, "afterprint"));

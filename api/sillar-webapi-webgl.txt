@@ -6,5 +6,7 @@ webgl: fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, o
 webgl: fn hide_disabled(cx: &Cx, rt: &mut Runtime) -> Res<()>
 webgl: fn is_global(name: &str) -> bool
 webgl: fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)>
+webgl: fn print_stills(cx: &Cx)
 webgl: fn refuse_layers(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId])
 webgl: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+webgl: fn unlayer_placeholder(cx: &Cx, n: NodeId, p: &Placeholder)

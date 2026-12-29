@@ -70,7 +70,7 @@ pub fn composition_device(device: &Device) -> io::Result<()> {
     unsafe { ComPtr::from_out((api.DCompositionCreateDevice)(dxgi.as_ptr(), &IID_IDCOMPOSITIONDEVICE, &mut d), d) }.map(|_| ())
 }
 
-fn swap_desc(width: u32, height: u32) -> io::Result<SWAP_CHAIN_DESC1> {
+fn swap_desc(width: u32, height: u32, buffers: u32) -> io::Result<SWAP_CHAIN_DESC1> {
     if width == 0 || height == 0 || width > super::MAX_TEXTURE_SIDE || height > super::MAX_TEXTURE_SIDE {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "tamano de superficie invalido"));
     }
@@ -82,7 +82,7 @@ fn swap_desc(width: u32, height: u32) -> io::Result<SWAP_CHAIN_DESC1> {
         SampleCount: 1,
         SampleQuality: 0,
         BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        BufferCount: SWAP_BUFFERS,
+        BufferCount: buffers,
         Scaling: DXGI_SCALING_STRETCH,
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
         AlphaMode: DXGI_ALPHA_MODE_IGNORE,
@@ -101,8 +101,13 @@ fn factory(device: &Device) -> io::Result<ComPtr> {
     }
 }
 
-/// Buffers de cada cadena de intercambio.
+/// Buffers de la cadena de una ventana propia.
 const SWAP_BUFFERS: u32 = 2;
+
+/// Buffers de una superficie de composicion: con uno de reserva ademas del que se ensena y el que
+/// se dibuja, una entrega sin esperar al refresco sustituye a la que no llego a verse en vez de
+/// parar el hilo hasta que el sistema suelte un buffer.
+const SURFACE_BUFFERS: u32 = 3;
 
 fn back_buffer(swap: &ComPtr) -> io::Result<Texture> {
     buffer(swap, 0)
@@ -159,7 +164,7 @@ pub struct SurfaceProducer {
 
 impl SurfaceProducer {
     pub fn new(device: &Device, width: u32, height: u32) -> io::Result<SurfaceProducer> {
-        let desc = swap_desc(width, height)?;
+        let desc = swap_desc(width, height, SURFACE_BUFFERS)?;
         let api = Dcomp::get()?;
         let mut h: HANDLE = std::ptr::null_mut();
         // SAFETY: sin descriptor de seguridad (DACL por defecto del token); `h` recibe un handle nuevo.
@@ -209,13 +214,13 @@ impl SurfaceProducer {
     /// Lo ultimo presentado, para leerlo (como [`Presenter::presented`]). Sin ninguna
     /// presentacion con este tamano, su contenido no esta definido.
     pub fn presented(&self) -> io::Result<Texture> {
-        buffer(&self.swap, SWAP_BUFFERS - 1)
+        buffer(&self.swap, SURFACE_BUFFERS - 1)
     }
 
     /// Cambia el tamano de los buffers; el handle y quien lo muestra siguen igual. No puede
     /// quedar ninguna referencia a un buffer anterior.
     pub fn resize(&self, width: u32, height: u32) -> io::Result<()> {
-        swap_desc(width, height)?;
+        swap_desc(width, height, SURFACE_BUFFERS)?;
         // SAFETY: IDXGISwapChain::ResizeBuffers es la posicion 13; 0 buffers y formato
         // desconocido conservan los actuales.
         hr_check(unsafe { com_call!(self.swap.as_ptr(), 13, fn(u32, u32, u32, u32, u32) -> HRESULT, 0, width, height, 0, 0) })
@@ -246,7 +251,7 @@ impl SurfaceView {
 impl Presenter {
     /// Pone sobre el area cliente de `window` una superficie de `width` x `height` pixeles.
     pub fn new(device: &Device, window: &Window, width: u32, height: u32) -> io::Result<Presenter> {
-        let desc = swap_desc(width, height)?;
+        let desc = swap_desc(width, height, SWAP_BUFFERS)?;
         let factory = factory(device)?;
         let dxgi = device.raw().query(&IID_IDXGIDEVICE)?;
         let (dcomp, target, visual, swap) = show_in_window(Some(&dxgi), window, |_| {

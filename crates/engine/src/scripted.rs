@@ -1030,14 +1030,7 @@ impl Doc {
         }
         // Lienzos redibujados: solo cambia su imagen en la lista grabada.
         if !q.canvases.is_empty() {
-            let mut map = self.view.shared.canvases.borrow_mut();
-            for (n, frame) in q.canvases {
-                match frame.and_then(|f| crate::canvas2d::image_of(&f)) {
-                    Some(img) => map.insert(n, img),
-                    None => map.remove(&n),
-                };
-            }
-            drop(map);
+            self.view.put_canvases(q.canvases);
             self.view.canvas.stale = true;
         }
         // Recursos de los elementos nuevos o cambiados.

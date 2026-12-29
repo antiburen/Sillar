@@ -36,7 +36,7 @@ use sillar_webapi_core::global::Install;
 use sillar_webapi_host::canvas_api::CanvasBackend;
 use sillar_webapi_host::csp::Policy;
 use sillar_webapi_host::fsaccess::FsCall;
-use sillar_webapi_host::gl_backend::WebGlBackend;
+use sillar_webapi_host::gl_backend::{GlPixels, WebGlBackend};
 use sillar_webapi_host::host::{
     BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, CoordOp, Destination, DigestAlgorithm, FetchRequest,
     FrameStep, FrameView, HistoryCommand, Host, ImageState, Intersection, NavigationRequest, OffsetBox, Rect, RequestId, RootMargin, ScreenInfo,
@@ -559,6 +559,12 @@ impl Host for BlankHost {
     /// Los lienzos son de quien contiene el marco, que es quien sabe hacerlos.
     fn canvas_backend(&mut self) -> Option<Box<dyn CanvasBackend>> {
         self.with(None, |h| h.canvas_backend())
+    }
+    fn gl_scope(&mut self) -> (u32, u64) {
+        self.with((0, 0), |h| h.gl_scope())
+    }
+    fn gl_still(&mut self, ctx: u32) -> Option<GlPixels> {
+        self.with(None, |h| h.gl_still(ctx))
     }
     fn webgl_backend(&mut self) -> Option<Box<dyn WebGlBackend>> {
         self.with(None, |h| h.webgl_backend())

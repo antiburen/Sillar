@@ -523,6 +523,19 @@ GPU process: one sillar_webgl_gpu::Server per context, on the same device and th
     hole. What the page paints over the canvas stays on top. If there is no solid color below (a gradient, an image,
     text, a video), the hole is not opened and the canvas is painted into the page as before; it tries again after a
     while that doubles with each consecutive rejection (from 60 to 3840 tasks), because the page can change.
+  - Transferred canvas (`transferControlToOffscreen`), also from a worker: the same layer. The drawing thread
+    snapshots and tells the thread of the `<canvas>` which context to show (only when that or the size changes: the
+    page is not repainted per frame and no pixels are read). If the hole cannot be opened (or for a view transition or
+    printing), the page asks the GPU process for what the context shows (`Request::Shown`), without waiting for the
+    worker, which may have closed or be busy; the worker goes back to reading each frame when it next draws.
+  - A presentation with canvas layers does not wait for the refresh (`Present(0)`), and composition surfaces have
+    three buffers (one spare, so the new frame replaces the one never shown). Canvas commands arrive at the same
+    thread, and a canvas drawn by a worker is out of step with the page: two presentations per refresh. With two
+    buffers, or waiting for the refresh, each one stopped that thread, and the drawing with it, until the next
+    refresh (a 1280x712 map-like page: 15 to 30 frames per second; now 59). Cost: one more buffer of video memory per
+    window. The first presentation of each size still waits for the refresh. So that a page presenting in a loop does
+    not compose without limit, the browser composes at most once per refresh for canvas presentations and joins the
+    rest into the next one.
   - Order with video: each canvas says how many of the videos in the list go below it (`after`, in the order the page
     paints them; the browser recounts it among the ones it really sends to the GPU), and the GPU process interleaves the
     quads in that order.
@@ -536,7 +549,7 @@ GPU process: one sillar_webgl_gpu::Server per context, on the same device and th
     (`Server::layer`), with alpha only over an opaque backdrop, a single-level RGBA8 texture, without multisampling and
     of its own device (`gl_layer_usable`; otherwise the draw fails before clearing anything), and clips to the surface.
   - Without a layer, as before: canvases with alpha with no solid color below, inside a transform, an opacity layer or a
-    frame, `OffscreenCanvas`, and the window on GDI. The browser tells the page whether its window presents through the
+    frame, an `OffscreenCanvas` without a `<canvas>` of its document, and the window on GDI. The browser tells the page whether its window presents through the
     GPU (`ToRenderer::GlLayers`); when moving to GDI, or if the hole could not be opened, the canvas leaves the layer at
     once and delivers its image again (`Request::Shown`, what was last presented, in strips). `drawImage` and
     `texImage2D` of a canvas with a layer also read what was presented that way, only when asked for.

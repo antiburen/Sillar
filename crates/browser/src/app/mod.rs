@@ -8,6 +8,7 @@ mod files;
 mod keyboard;
 mod legacy;
 pub mod nav;
+mod pace;
 pub(crate) mod pagekeys;
 pub(crate) mod passkeys;
 pub use crate::omnibox;
@@ -146,6 +147,8 @@ pub struct Shared {
     pub started: Instant,
     pub first_paint: Option<Duration>,
     pub waker: Waker,
+    /// A lo sumo una composicion por refresco por los lienzos en la GPU.
+    pub gl_pace: pace::GlPace,
     /// Gestor de contrasenas y direcciones.
     pub autofill: crate::autofill_ui::AutofillState,
     /// Lo del cambio de version de la copia instalada.
@@ -384,6 +387,7 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
         started,
         first_paint: None,
         waker,
+        gl_pace: Default::default(),
         autofill: crate::autofill_ui::AutofillState::open(profile_dir.as_deref(), test),
         keeper,
         hidden: opts.hidden,
@@ -650,6 +654,7 @@ impl App {
         for e in evs {
             self.on_page_event(el, e);
         }
+        self.s.gl_pace.tick(&mut self.windows, &self.s.waker, &self.s.counts);
         self.resume_traversals();
         if !self.s.inbox.is_empty() {
             self.s.inbox.wake();
@@ -2070,11 +2075,8 @@ impl App {
             PageEvent::PictureInPictureRequest { .. } => self.pip_request(el, w),
             PageEvent::GlFrame { .. } => {
                 // La imagen nueva ya esta en el proceso de GPU: basta presentar de nuevo.
-                let win = &mut self.windows[w];
-                if active && win.gpu.is_some() {
-                    win.gpu_video_dirty = true;
-                    win.win.request_redraw();
-                    self.s.counts.gl_frames.set(self.s.counts.gl_frames.get() + 1);
+                if active && self.windows[w].gpu.is_some() {
+                    self.s.gl_pace.present(&mut self.windows[w], &self.s.waker, &self.s.counts);
                 }
             }
             PageEvent::Title { title, .. } => {

@@ -62,6 +62,7 @@ RemoteGl:: fn new(send: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>) -> RemoteGl
 RemoteGl:: fn with_layer(mut self, ctx: u32) -> RemoteGl
 RemoteGl:: fn with_post(mut self, post: Box<dyn FnMut(&[u8]) -> bool>) -> RemoteGl
 RemoteGl:: fn with_ready(mut self, ready: Box<dyn Fn() -> bool>) -> RemoteGl
+RemoteGl:: fn with_scope(mut self, scope: (u32, u64)) -> RemoteGl
 RootMargin:: fn resolve(&self, width: f64, height: f64) -> [f64; 4]
 SessionHistory:: fn activation(&self) -> Option<&Activation>
 SessionHistory:: fn current(&self) -> &HistorySlot
@@ -591,6 +592,7 @@ gl_backend: WebGlBackend: fn read_pixels(&mut self, x: i32, y: i32, w: u32, h: u
 gl_backend: WebGlBackend: fn ready(&self) -> bool
 gl_backend: WebGlBackend: fn release(&mut self)
 gl_backend: WebGlBackend: fn reset(&mut self) -> bool
+gl_backend: WebGlBackend: fn scope(&self) -> (u32, u64)
 gl_backend: WebGlBackend: fn shown_frame(&mut self) -> Option<GlPixels>
 gl_backend: WebGlBackend: fn snapshot(&mut self) -> bool
 gl_backend: WebGlBackend: fn submit(&mut self, cmds: &[u8]) -> bool
@@ -938,6 +940,8 @@ host: Host: fn fullscreen(&mut self, id: u32, on: bool)
 host: Host: fn fullscreen_allowed(&mut self) -> bool
 host: Host: fn fullscreen_stack(&mut self, doc: &Document, stack: &[NodeId])
 host: Host: fn gl_layers(&mut self) -> bool
+host: Host: fn gl_scope(&mut self) -> (u32, u64)
+host: Host: fn gl_still(&mut self, _ctx: u32) -> Option<crate::gl_backend::GlPixels>
 host: Host: fn has_focus(&mut self) -> bool
 host: Host: fn has_storage_access(&mut self) -> bool
 host: Host: fn history_command(&mut self, command: HistoryCommand)

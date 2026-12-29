@@ -2583,6 +2583,8 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     idl_apply: crate::idl::apply_to,
     webgl_context: crate::webgl::get_context,
     webgl_snapshot: crate::webgl::canvas_snapshot,
+    placeholder_unlayer: crate::webgl::unlayer_placeholder,
+    layer_print: crate::webgl::print_stills,
     webgl_is_global: crate::webgl::is_global,
     lazy_is_global: |n| crate::idb::is_global(n) || sillar_webapi_coord::is_global(n) || sillar_webapi_tasks::is_global(n),
     lazy_install: |cx, rt| {

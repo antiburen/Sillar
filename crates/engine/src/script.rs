@@ -865,7 +865,15 @@ impl w::Host for Bridge {
     }
     fn print_pages(&mut self, doc: Option<&Document>, title: &str) {
         let Some(setup) = self.services(None, |s| s.print_setup()) else { return };
-        let pages = doc.and_then(|doc| self.view(None, |v, now| Some(v.print(doc, now, &setup, &mut || false))));
+        // Lo que los lienzos entregaron en esta misma tarea (las capas, ver `layer_print`) aun
+        // esta en la cola: el papel lo lleva.
+        let frames = self.q.borrow().canvases.clone();
+        let pages = doc.and_then(|doc| {
+            self.view(None, |v, now| {
+                v.put_canvases(frames);
+                Some(v.print(doc, now, &setup, &mut || false))
+            })
+        });
         self.services((), |s| s.printed(pages, title));
     }
     fn prompt(&mut self, message: &str, default: &str) -> Option<String> {
@@ -1919,6 +1927,12 @@ impl w::Host for Bridge {
     fn canvas_text(&mut self, doc: &Document, font: &w::FontSpec, text: &str) {
         let Some(kit) = self.kit() else { return };
         self.view((), |v, now| v.canvas_text(&kit, doc, font, text, now));
+    }
+    fn gl_scope(&mut self) -> (u32, u64) {
+        self.services((0, 0), |s| s.gl_scope())
+    }
+    fn gl_still(&mut self, ctx: u32) -> Option<w::GlPixels> {
+        self.services(None, |s| s.gl_still(ctx))
     }
     fn webgl_backend(&mut self) -> Option<Box<dyn w::WebGlBackend>> {
         self.services(None, |s| s.webgl_backend())

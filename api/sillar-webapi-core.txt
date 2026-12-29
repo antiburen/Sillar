@@ -113,6 +113,7 @@ PageBudget:: fn worker_bytes(&self) -> usize
 PageState:: fn ev_group_depth(&self) -> u32
 PageState:: fn new(url: Url) -> PageState
 PageState:: fn origin(&self) -> sillar_url::Origin
+Placeholder:: fn new(scope: (u32, u64), layers: bool) -> Placeholder
 PointerLockState:: fn number(&mut self) -> u32
 Reg:: fn get(&self, name: &str) -> ClassId
 Registry:: fn context(&self, frame: u32, rt: &Runtime) -> Option<Value>
@@ -234,6 +235,7 @@ areas: Areas.inner_frame: fn(&Cx, &mut Runtime, Option<sillar_dom::NodeId>) -> R
 areas: Areas.is_media_source: fn(&ObjData) -> bool
 areas: Areas.is_window_proxy: fn(&Cx, &mut Runtime, Value) -> bool
 areas: Areas.javascript_navigation: fn(&Cx, &mut Runtime, &str, &str, Option<&Cx>) -> Res<()>
+areas: Areas.layer_print: fn(&Cx)
 areas: Areas.lazy_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>
 areas: Areas.lazy_is_global: fn(&str) -> bool
 areas: Areas.markup_register: Register
@@ -276,6 +278,7 @@ areas: Areas.perf_render_blocking: fn(&Cx, &mut Runtime, crate::host::RequestId)
 areas: Areas.perf_request: fn(&Cx, &mut Runtime, crate::host::RequestId, &str, &'static str) -> Res<()>
 areas: Areas.perf_waited: fn(&Cx, &mut Runtime, crate::host::RequestId, &crate::host::BlockingResponse) -> Res<()>
 areas: Areas.permissions_register: Register
+areas: Areas.placeholder_unlayer: fn(&Cx, NodeId, &crate::canvas::Placeholder)
 areas: Areas.plugins_register: Register
 areas: Areas.pointer_lock: PointerLock
 areas: Areas.range_register: Register
@@ -530,6 +533,12 @@ canvas: Offscreen.has_ctx: bool
 canvas: Offscreen.surface: Rc<RefCell<Surface>>
 canvas: Placeholder.frame: Mutex<Option<Bitmap>>
 canvas: Placeholder.fresh: AtomicBool
+canvas: Placeholder.layer: Mutex<Option<CanvasLayer>>
+canvas: Placeholder.layer_fresh: AtomicBool
+canvas: Placeholder.layers: AtomicBool
+canvas: Placeholder.premultiplied: AtomicBool
+canvas: Placeholder.refusals: AtomicU32
+canvas: Placeholder.scope: (u32, u64)
 canvas: Source::Image(Bitmap, bool)
 canvas: Source::NotReady
 canvas: Source::Tainted
@@ -567,6 +576,7 @@ canvas: fn image_data_from(cx: &Cx, rt: &mut Runtime, w: u32, h: u32, rgba: &[u8
 canvas: fn image_data_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<(u32, u32, Vec<u8>)>>
 canvas: fn image_data_with(cx: &Cx, rt: &mut Runtime, w: u32, h: u32, arr: Value, proto_call: Option<&CallInfo>) -> HostResult
 canvas: fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Source>
+canvas: fn layer_to_placeholder(cx: &Cx, p: &Placeholder, layer: Option<CanvasLayer>)
 canvas: fn new_backend(cx: &Cx) -> Option<Box<dyn CanvasBackend>>
 canvas: fn new_bitmap(cx: &Cx, rt: &mut Runtime, img: Option<Bitmap>, clean: bool) -> HostResult
 canvas: fn new_image_data(cx: &Cx, rt: &mut Runtime, w: u32, h: u32, bytes: Option<&[u8]>, proto_call: Option<&CallInfo>) -> HostResult
@@ -575,12 +585,15 @@ canvas: fn noise_key(cx: &Cx) -> Option<u64>
 canvas: fn offscreen_dims(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<(u32, u32)>
 canvas: fn offscreen_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Rc<RefCell<Surface>>>
 canvas: fn placeholder_node(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<NodeId>
+canvas: fn placeholder_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<Arc<Placeholder>>
 canvas: fn poll_placeholders(cx: &Cx)
+canvas: fn refuse_placeholder_layers(cx: &Cx, nodes: &[NodeId])
 canvas: fn site_of(cx: &Cx) -> String
 canvas: fn source_bitmap(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Option<(Bitmap, bool)>>
 canvas: fn take_offscreen(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(Option<Box<dyn CanvasBackend>>, u32, u32, bool, Option<Arc<Placeholder>>)>
 canvas: fn to_placeholder(cx: &Cx, rt: &mut Runtime, v: Value, frame: Option<Bitmap>) -> bool
 canvas: fn touch(cx: &Cx, s: &Rc<RefCell<Surface>>)
+canvas: fn update_layer_support(cx: &Cx)
 canvas: struct BitmapData
 canvas: struct CanvasState
 canvas: struct Offscreen
@@ -1279,6 +1292,7 @@ impl NetState
 impl ObjData
 impl PageBudget
 impl PageState
+impl Placeholder
 impl PointerLock
 impl PointerLockState
 impl RecData

@@ -20,6 +20,7 @@
 //! desaparece el contexto.
 
 use crate::bind::*;
+use crate::canvas::Placeholder;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::gl_backend::{CanvasLayer, GlPixelFormat, GlPixels, WebGlBackend};
@@ -35,6 +36,7 @@ use sillar_webgl::glsl::ir::{Kind, Scalar};
 pub(crate) use sillar_webgl::pixels::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 
 mod color;
 mod compressed;
@@ -148,6 +150,8 @@ pub(crate) struct GlCtx {
     /// El anfitrion compone la imagen presentada como una capa (`Host::canvas_layer`), con este
     /// tamano: no se lee en cada fotograma.
     layered: Option<(u32, u32)>,
+    /// Con un `<canvas>` transferido, los rechazos de su capa ya atendidos.
+    refusals: u32,
     /// Con capa, `shown` no es aun la ultima imagen presentada.
     shown_stale: bool,
     /// Este lienzo no va como capa: el proceso de GPU no pudo presentarla, o el anfitrion no
@@ -229,6 +233,15 @@ impl GlCtx {
             self.lost = true;
         }
         ok
+    }
+    /// El anfitrion no pudo poner la capa: se deja, y se vuelve a intentar pasado un rato que
+    /// crece con cada rechazo.
+    fn refuse_layer(&mut self) {
+        if !self.no_layer {
+            self.no_layer = true;
+            self.layer_retry = Some(self.x2.tasks.saturating_add(self.layer_backoff));
+            self.layer_backoff = self.layer_backoff.saturating_mul(2).min(LAYER_BACKOFF.1);
+        }
     }
     /// Con capa, trae la ultima imagen presentada si aun no se tenia.
     fn read_shown(&mut self) {
@@ -335,6 +348,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, opts
         x2: v2::Extra::default(),
         shown: None,
         layered: None,
+        refusals: 0,
         shown_stale: false,
         no_layer: false,
         layer_retry: None,
@@ -531,7 +545,8 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
         // Un `OffscreenCanvas` solo presenta si esta enlazado a un `<canvas>`; si no, lo dibujado
         // sigue en el lienzo para `transferToImageBitmap`.
         let off = with(cx, d, |g| g.offscreen.as_ref().map(|r| r.get(rt))).flatten();
-        let shows = off.is_none_or(|o| crate::canvas::has_placeholder(cx, rt, o));
+        let place = off.and_then(|o| crate::canvas::placeholder_of(cx, rt, o));
+        let shows = off.is_none() || place.is_some();
         let out = with(cx, d, |g| {
             // Con el proceso de GPU arrancando, el final de la tarea no espera por el: el lienzo
             // queda pendiente y se presenta cuando llega (`Window::present_webgl`). Sus objetos de
@@ -541,13 +556,30 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
             }
             g.x2.tasks += 1;
             g.send();
+            // El anfitrion no pudo poner la capa de un `<canvas>` transferido (lo dice su hilo).
+            if let Some(p) = &place {
+                let n = p.refusals.load(Ordering::SeqCst);
+                if std::mem::replace(&mut g.refusals, n) != n {
+                    g.refuse_layer();
+                }
+                // Su `<canvas>` dejo la capa por su cuenta: si vuelve, se publica otra vez.
+                if p.layer.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+                    g.layered = None;
+                }
+            }
             if g.layer_retry.is_some_and(|t| g.x2.tasks >= t) {
                 (g.layer_retry, g.no_layer) = (None, false);
             }
             // Un `<canvas>` puede ir como capa: basta presentar, sin leer la imagen. Si no se
             // puede presentar asi, este lienzo sigue por la ruta de siempre.
             // Una capa se compone sin convertir colores.
-            let plain = layers && g.canvas.is_some() && !g.no_layer && !g.lost && !g.display_p3[0];
+            // Un `<canvas>` transferido va como capa si lo dice su hilo y el contexto es de su
+            // documento.
+            let host = match &place {
+                Some(p) => p.layers.load(Ordering::SeqCst) && g.backend.as_ref().is_some_and(|b| b.scope() == p.scope),
+                None => layers && g.canvas.is_some(),
+            };
+            let plain = host && !g.no_layer && !g.lost && !g.display_p3[0];
             let ctx = g.backend.as_ref().and_then(|b| b.layer()).filter(|_| plain);
             let mut layer = None;
             if let Some(ctx) = ctx
@@ -562,6 +594,9 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
                     if g.layered != Some((g.width, g.height)) {
                         g.layered = Some((g.width, g.height));
                         layer = Some(Some(CanvasLayer { ctx, width: g.width, height: g.height, opaque: !g.attrs.alpha }));
+                        if let Some(p) = &place {
+                            p.premultiplied.store(g.attrs.premultiplied_alpha, Ordering::SeqCst);
+                        }
                     }
                 } else {
                     g.no_layer = true;
@@ -600,6 +635,11 @@ pub fn flush(cx: &Cx, rt: &mut Runtime) {
                 _ => {}
             }
         }
+        // Despues del fotograma: quien muestra el `<canvas>` los lee al reves.
+        if let (Some(p), Some(l)) = (&place, layer) {
+            crate::canvas::layer_to_placeholder(cx, p, l);
+            placed = true;
+        }
         if newly_lost {
             lose(cx, rt, d, false);
         }
@@ -622,23 +662,24 @@ pub fn refuse_layers(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
     let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
     for d in ids {
         with(cx, d, |g| {
-            if g.canvas.is_some_and(|n| nodes.contains(&n)) && !g.no_layer {
-                g.no_layer = true;
-                g.layer_retry = Some(g.x2.tasks.saturating_add(g.layer_backoff));
-                g.layer_backoff = g.layer_backoff.saturating_mul(2).min(LAYER_BACKOFF.1);
+            if g.canvas.is_some_and(|n| nodes.contains(&n)) {
+                g.refuse_layer();
             }
         });
     }
+    crate::canvas::refuse_placeholder_layers(cx, nodes);
+    crate::canvas::update_layer_support(cx);
     flush(cx, rt);
 }
 
 /// Lo que se ve ahora de los lienzos de `nodes` que van como capa del anfitrion, para dejarlo
-/// quieto en una imagen (las transiciones de vista). Sin tocar el contexto.
+/// quieto en una imagen (las transiciones de vista, imprimir). Sin tocar el contexto.
 #[doc(hidden)] // interno de sillar-webapi
 pub fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
     let key = cx as *const Cx as usize;
     let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
-    ids.into_iter()
+    let mut out: Vec<(NodeId, crate::Bitmap)> = ids
+        .into_iter()
         .filter_map(|d| {
             with(cx, d, |g| {
                 let n = g.canvas.filter(|n| !g.lost && nodes.contains(n))?;
@@ -647,7 +688,51 @@ pub fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
             })
             .flatten()
         })
-        .collect()
+        .collect();
+    // Los transferidos: de su contexto solo se sabe la capa (quiza es de un worker).
+    let transferred = cx.cv.placeholders.borrow().clone();
+    for (n, p) in transferred.into_iter().filter(|(n, _)| nodes.contains(n)) {
+        let layer = *p.layer.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(b) = layer.and_then(|l| placeholder_still(cx, &p, l)) {
+            out.push((n, b));
+        }
+    }
+    out
+}
+
+/// La imagen que muestra la capa `l` de un `<canvas>` transferido, pedida al proceso de GPU desde
+/// el hilo del `<canvas>`: quien dibuja puede haberse cerrado o estar ocupado.
+fn placeholder_still(cx: &Cx, p: &Placeholder, l: CanvasLayer) -> Option<crate::Bitmap> {
+    let pixels = cx.with_host(|h, _| h.gl_still(l.ctx))?;
+    let attrs = Attrs { alpha: !l.opaque, premultiplied_alpha: p.premultiplied.load(Ordering::SeqCst), ..Attrs::default() };
+    to_bitmap(&pixels, attrs, false)
+}
+
+/// El `<canvas>` transferido `n` deja la capa y pinta lo que se veia en ella.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn unlayer_placeholder(cx: &Cx, n: NodeId, p: &Placeholder) {
+    let Some(l) = p.layer.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    let still = placeholder_still(cx, p, l);
+    // Un fotograma anterior a la capa que aun no se hubiera recogido es mas viejo que esto.
+    p.fresh.store(false, Ordering::SeqCst);
+    cx.with_host(|h, doc| {
+        h.canvas_layer(doc, n, None);
+        if still.is_some() {
+            h.canvas_frame(doc, n, still);
+        }
+    });
+}
+
+/// Antes de imprimir, que es sin capas: los `<canvas>` que van en una entregan su imagen.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn print_stills(cx: &Cx) {
+    let key = cx as *const Cx as usize;
+    let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
+    let mut nodes: Vec<NodeId> = ids.into_iter().filter_map(|d| with(cx, d, |g| g.canvas.filter(|_| g.layered.is_some())).flatten()).collect();
+    nodes.extend(cx.cv.placeholders.borrow().iter().map(|(n, _)| *n));
+    for (n, b) in layer_stills(cx, &nodes) {
+        cx.with_host(|h, doc| h.canvas_frame(doc, n, Some(b)));
+    }
 }
 
 /// RGBA de abajo arriba a BGRA premultiplicado de arriba abajo, en sRGB (`p3`: el bufer no lo es).

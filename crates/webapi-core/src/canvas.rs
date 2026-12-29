@@ -15,12 +15,13 @@ use crate::canvas_api::*;
 use crate::canvas_style::*;
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
+use crate::gl_backend::CanvasLayer;
 use crate::obj::ObjData;
 use sillar_dom::NodeId;
 use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Lado maximo de un lienzo.
@@ -32,11 +33,39 @@ pub const MAX_CANVAS_BYTES: usize = 384 << 20;
 /// Bytes maximos de un `ImageData`.
 pub const MAX_IMAGE_DATA: u64 = 1 << 30;
 
-/// Fotogramas de un `OffscreenCanvas` hacia su `<canvas>` (`transferControlToOffscreen`).
+/// Lo que comparte un `OffscreenCanvas` con su `<canvas>` (`transferControlToOffscreen`), quiza
+/// en otro hilo: sus fotogramas o, si es de WebGL y el anfitrion puede componerlo, la capa del
+/// proceso de GPU (nada se lee ni se copia en cada fotograma).
 #[doc(hidden)] // interno de sillar-webapi
 pub struct Placeholder {
     pub frame: Mutex<Option<Bitmap>>,
     pub fresh: AtomicBool,
+    /// La capa que muestra el `<canvas>` en lugar de `frame`.
+    pub layer: Mutex<Option<CanvasLayer>>,
+    pub layer_fresh: AtomicBool,
+    /// Lo pone el hilo del `<canvas>`: su anfitrion compone capas.
+    pub layers: AtomicBool,
+    /// Veces que el anfitrion no pudo poner la capa.
+    pub refusals: AtomicU32,
+    /// Documento del `<canvas>` (`Host::gl_scope`): solo un contexto suyo puede ir como capa.
+    pub scope: (u32, u64),
+    /// El contexto de la capa es `premultipliedAlpha`: para leer lo que muestra.
+    pub premultiplied: AtomicBool,
+}
+
+impl Placeholder {
+    pub fn new(scope: (u32, u64), layers: bool) -> Placeholder {
+        Placeholder {
+            frame: Mutex::new(None),
+            fresh: AtomicBool::new(false),
+            layer: Mutex::new(None),
+            layer_fresh: AtomicBool::new(false),
+            layers: AtomicBool::new(layers),
+            refusals: AtomicU32::new(0),
+            scope,
+            premultiplied: AtomicBool::new(true),
+        }
+    }
 }
 
 /// Pixeles de un lienzo, del elemento o de un `OffscreenCanvas`.
@@ -220,7 +249,20 @@ pub fn flush(cx: &Cx) {
 #[doc(hidden)] // interno de sillar-webapi
 pub fn poll_placeholders(cx: &Cx) {
     let list: Vec<(NodeId, Arc<Placeholder>)> = cx.cv.placeholders.borrow().clone();
+    if list.is_empty() {
+        return;
+    }
+    update_layer_support(cx);
     for (n, p) in list {
+        // La capa antes que el fotograma: quien dibuja guarda primero el fotograma.
+        if p.layer_fresh.swap(false, Ordering::SeqCst) {
+            let l = *p.layer.lock().unwrap_or_else(|e| e.into_inner());
+            match l {
+                // Publicada antes de saber que ya no se componen capas.
+                Some(_) if !p.layers.load(Ordering::SeqCst) => (crate::areas::areas().placeholder_unlayer)(cx, n, &p),
+                l => cx.with_host(|h, d| h.canvas_layer(d, n, l)),
+            }
+        }
         if p.fresh.swap(false, Ordering::SeqCst) {
             let f = p.frame.lock().unwrap_or_else(|e| e.into_inner()).clone();
             cx.with_host(|h, d| h.canvas_frame(d, n, f));
@@ -228,16 +270,60 @@ pub fn poll_placeholders(cx: &Cx) {
     }
 }
 
+/// Dice a quien dibuja cada `<canvas>` transferido si el anfitrion compone capas; al dejar de
+/// hacerlo, pinta lo que mostraban.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn update_layer_support(cx: &Cx) {
+    let list = cx.cv.placeholders.borrow().clone();
+    if list.is_empty() {
+        return;
+    }
+    let on = cx.with_host(|h, _| h.gl_layers());
+    for (n, p) in list {
+        if p.layers.swap(on, Ordering::SeqCst) && !on {
+            (crate::areas::areas().placeholder_unlayer)(cx, n, &p);
+        }
+    }
+}
+
+/// El anfitrion no pudo poner la capa de estos `<canvas>`: se pinta lo que mostraban, y quien
+/// dibuja los transferidos vuelve a entregar fotogramas. No se le espera: puede haberse cerrado o
+/// estar ocupado.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn refuse_placeholder_layers(cx: &Cx, nodes: &[NodeId]) {
+    let list = cx.cv.placeholders.borrow().clone();
+    for (n, p) in list.into_iter().filter(|(n, _)| nodes.contains(n)) {
+        p.refusals.fetch_add(1, Ordering::SeqCst);
+        (crate::areas::areas().placeholder_unlayer)(cx, n, &p);
+    }
+}
+
 /// Algun `OffscreenCanvas` de otro hilo dejo un fotograma.
 #[doc(hidden)] // interno de sillar-webapi
 pub fn has_fresh_frames(cx: &Cx) -> bool {
-    cx.cv.placeholders.borrow().iter().any(|p| p.1.fresh.load(Ordering::SeqCst))
+    cx.cv.placeholders.borrow().iter().any(|p| p.1.fresh.load(Ordering::SeqCst) || p.1.layer_fresh.load(Ordering::SeqCst))
 }
 
 /// El `OffscreenCanvas` `v` dibuja un `<canvas>` (`transferControlToOffscreen`).
 #[doc(hidden)] // interno de sillar-webapi
 pub fn has_placeholder(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     offscreen_of(cx, rt, v).is_ok_and(|s| s.borrow().placeholder.is_some())
+}
+
+/// El enlace del `OffscreenCanvas` `v` con su `<canvas>`, si lo tiene.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn placeholder_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<Arc<Placeholder>> {
+    offscreen_of(cx, rt, v).ok()?.borrow().placeholder.clone()
+}
+
+/// Publica que el `<canvas>` de `p` muestra la capa `layer` (`None`: vuelve a sus fotogramas).
+#[doc(hidden)] // interno de sillar-webapi
+pub fn layer_to_placeholder(cx: &Cx, p: &Placeholder, layer: Option<CanvasLayer>) {
+    *p.layer.lock().unwrap_or_else(|e| e.into_inner()) = layer;
+    p.layer_fresh.store(true, Ordering::SeqCst);
+    if let Some(t) = crate::worker::thread_services(cx) {
+        t.wake();
+    }
 }
 
 /// `<canvas>` que muestra el `OffscreenCanvas` `v`, si esta enlazado a uno de este documento.
