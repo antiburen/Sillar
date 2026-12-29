@@ -196,7 +196,7 @@ fn lo_que_no_se_descarga() {
     assert_eq!(fetch(&engine, now()), Status::Available { version: "9.9.9".into(), urgent: false });
     // Sin raices, fuera de una publicacion o en pruebas no hay ni motor.
     let mut none = setup(&manifest, &root);
-    none.trust = sillar_update::TRUST;
+    none.trust.roots = [None, None];
     assert!(Engine::new(none, now(), 0).is_none());
     assert!(Engine::new(Setup { test_mode: true, ..setup(&manifest, &root) }, now(), 0).is_none());
     assert_eq!(files.connections(), 0);

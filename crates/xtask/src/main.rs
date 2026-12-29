@@ -161,7 +161,7 @@ cargo x <orden>
   publicacion detener <manifiesto> ...   Lo mismo, marcado para que no se distribuya.
   publicacion comprobar <manifiesto> [--artefacto <instalador>]
       Con el mismo codigo que el navegador. Todas menos `nueva` y `autorizar` aceptan
-      --raices <carpeta con raiz-a.publica y raiz-b.publica>; sin ella, las del programa (sin definir).
+      --raices <carpeta con raiz-a.publica y raiz-b.publica>; sin ella, las del programa.
 ";
 
 fn main() -> ExitCode {

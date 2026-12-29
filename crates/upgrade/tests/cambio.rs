@@ -532,7 +532,7 @@ mod windows {
         refused(&mut m.env(), Refused::Nothing);
         let package = m.publish("0.2.0", "bien");
         let mut env = m.env();
-        env.trust = sillar_update::TRUST;
+        env.trust.roots = [None, None];
         refused(&mut env, Refused::Off);
         // La copia suelta, y la carpeta sin lista del instalador.
         let mut env = m.env();
@@ -978,7 +978,7 @@ mod windows {
         // Sin claves raiz y sin cambio apuntado no se toca ni el registro.
         Fake(m.root.clone()).set_string(UNINSTALL, "DisplayVersion", "0.0.1").unwrap();
         let mut keyless = m.env();
-        keyless.trust = sillar_update::TRUST;
+        keyless.trust.roots = [None, None];
         assert!(Keeper::with(keyless, &[]).is_some());
         assert_eq!((m.registered().as_str(), m.at("cambio.estado").exists()), ("0.0.1", false));
         Fake(m.root.clone()).set_string(UNINSTALL, "DisplayVersion", "0.1.0").unwrap();

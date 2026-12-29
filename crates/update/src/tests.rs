@@ -89,11 +89,20 @@ fn ida_y_vuelta() {
 }
 
 #[test]
-fn las_raices_de_este_programa_no_admiten_nada() {
-    let keys = Keys::new();
-    let signed = keys.sign(&manifest().to_body(), 1);
-    assert_eq!(TRUST.roots, [None, None]);
-    assert_eq!(verify(&signed, &TRUST, STABLE, WINDOWS_X64, &Seen::default(), NOW), Err(Error::NoRoot));
+fn las_raices_de_este_programa_solo_admiten_lo_suyo() {
+    let [Some(a), Some(b)] = TRUST.roots else { panic!("sin raices no hay actualizaciones") };
+    assert_ne!(a, b);
+    // La autorizacion de la clave de publicacion en uso; va en cada manifiesto.
+    let line = "autorizacion A 1 1cb999e37fdb81b044e358cd218f46cd773f439be616db482130a0a5a9302bd1 6\
+                a3ff656fb6c13ad522248667fd6e9d1abd553b685b871f925e21b0dc58f282419f22c291e0e7dff60d247db25122e930f96447d9a28b56dd047b76c11329c08";
+    let auth = Authorization::parse_line(line).unwrap();
+    assert_eq!((auth.root, auth.epoch), (Root::A, TRUST.min_epoch));
+    assert!(auth.signed_by(&a) && !auth.signed_by(&b));
+    // Lo firmado con otras claves no entra.
+    let signed = Keys::new().sign(&manifest().to_body(), 1);
+    assert!(verify(&signed, &TRUST, STABLE, WINDOWS_X64, &Seen::default(), NOW).is_err());
+    let nobody = Trust { roots: [None, None], ..TRUST };
+    assert_eq!(verify(&signed, &nobody, STABLE, WINDOWS_X64, &Seen::default(), NOW), Err(Error::NoRoot));
 }
 
 #[test]

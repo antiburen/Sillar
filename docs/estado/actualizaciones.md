@@ -1,12 +1,13 @@
 # actualizaciones
 
-**Resumen:** el navegador ya sabe buscar, avisar y, en la copia instalada, descargar, comprobar, poner la
-version nueva y volver a la anterior si no arranca, pero **hoy no hace nada de eso**: no hay claves raiz
-(`TRUST` sin definir), asi que no hace ninguna peticion ni cambia ningun archivo, y Configuracion lo dice.
+**Resumen:** el navegador publicado busca una vez al dia si hay version nueva y avisa; la copia instalada
+ademas la descarga, la comprueba, la pone y vuelve a la anterior si no arranca. Solo acepta lo firmado por una
+clave que autorice una de las dos raices del dueno (`TRUST`, puestas el 2026-12-29; sus privadas, fuera de
+linea). **No se ha probado aun con una version publicada de verdad.**
 
 ## Buscar y avisar (`sillar-updater`)
 
-Solo se pregunta si se cumple todo: raices puestas, compilacion de publicacion (`SILLAR_PUBLICACION=1`, que
+Solo se pregunta si se cumple todo: compilacion de publicacion (`SILLAR_PUBLICACION=1`, que
 pone `release.yml`, y sin aserciones de depuracion), sin modo de prueba y en Windows. En Linux no se compila:
 Configuracion dice que las actualizaciones llegan con el sistema.
 
@@ -171,8 +172,8 @@ Las ordenes, en PowerShell desde el repositorio. `X:` es una memoria USB; mejor 
 3. `cargo x clave autorizar --raiz X:\a\raiz-a.clave --publica Z:\pub\publicacion.publica --epoca 1 --salida Z:\pub\autorizacion`.
 4. Poner las dos publicas en `TRUST` (`crates/update/src/signed.rs`): `roots: [Some([0x.., ...]), Some([...])]`.
    Para escribir los bytes: `((Get-Content raiz-a.publica).Trim() -split '(..)' -ne '') -replace '^','0x' -join ', '`.
-   Varias pruebas suponen las raices sin definir y fallaran: se ajustan en el mismo cambio. Revisarlo y comparar
-   los bytes con el papel **antes** de publicar nada: una version que salga sin ellas no se actualizara nunca.
+   Hecho para la epoca 1; una prueba de `sillar-update` comprueba la autorizacion en uso. Si se cambian, comparar
+   los bytes con los archivos **antes** de publicar nada: una version que salga sin ellas no se actualizara nunca.
 
 **La primera version**
 
@@ -227,7 +228,7 @@ Formato, verificacion, calendario y estado, sin red ni disco. Dos niveles de cla
 cuyas publicas van en el programa (`TRUST`), solo autorizan una clave de publicacion con un numero de epoca; la de
 publicacion firma cada manifiesto (Ed25519, con prefijo de dominio y la epoca dentro de lo firmado).
 
-**Las raices estan sin definir: verificar falla siempre.** Ponerlas es un cambio propio con las publicas del dueno.
+Cambiar una raiz es un cambio propio, revisado, con la publica que de el dueno.
 
 ```text
 sillar-firmado 1
@@ -280,7 +281,7 @@ cargo x publicacion comprobar <m> --raices <dir> --artefacto <instalador>
 - Las siguientes versiones se preparan con `--anterior <manifiesto publicado>` (la serie sigue a la suya).
 - `renovar <m>` cada 30 dias (el manifiesto caduca a los 60) y `detener <m>` para retirar una version; los dos
   comprueban antes las firmas del manifiesto que se les da, que ha de ser el ultimo publicado.
-- `--raices` es una carpeta con `raiz-a.publica` y `raiz-b.publica`; hara falta mientras `TRUST` este sin definir.
+- `--raices` es una carpeta con `raiz-a.publica` y `raiz-b.publica`; sin ella, las del programa.
 - Cambiar de clave de publicacion: `clave nueva publicacion` en otra carpeta y `clave autorizar` con la epoca
   siguiente.
 - El archivo `.clave` lleva la semilla cifrada con PBKDF2-HMAC-SHA-512 (1.000.000 de iteraciones) y

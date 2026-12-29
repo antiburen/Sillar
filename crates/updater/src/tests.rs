@@ -241,14 +241,13 @@ fn sin_claves_fuera_de_publicacion_o_en_prueba_no_hay_peticion() {
     let server = serving(manifest(1, "9.9.9"));
     let dir = Dir::new("apagado");
     let cases: [(&str, Change); 4] = [
-        ("sin claves", |s| s.trust = TRUST),
+        ("sin claves", |s| s.trust.roots = [None, None]),
         ("sin ser de publicacion", |s| s.publication = false),
         ("en modo de prueba", |s| s.test_mode = true),
         ("sin carpeta", |s| s.dir = None),
     ];
     for (why, change) in cases {
         let mut s = setup(&[&server], &dir);
-        // Las raices de este programa estan sin definir: es el caso de hoy.
         change(&mut s);
         assert!(!s.allowed(), "{why}");
         assert!(Engine::new(setup_again(&server, &dir, change), now(), 0).is_none(), "{why}");

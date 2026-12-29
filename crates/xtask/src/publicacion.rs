@@ -356,10 +356,10 @@ mod pruebas {
         let (r, dicho) = orden(&d, &p, "comprobar @m1 --raices @. --artefacto @sillar-setup.exe", &[], &[], HOY + 86_400);
         r.unwrap();
         assert!(dicho.contains("le quedan 59 dias"), "{dicho}");
-        // Y con el verificador del navegador y sus raices, que estan sin definir, no vale.
+        // Y con el verificador del navegador y sus raices, que son otras, no vale.
         let firmado = std::fs::read(d.ruta("m1")).unwrap();
-        assert_eq!(verify(&firmado, &TRUST, STABLE, WINDOWS_X64, &Seen::default(), HOY), Err(sillar_update::Error::NoRoot));
-        assert!(orden(&d, &p, "comprobar @m1", &[], &[], HOY).0.unwrap_err().contains("sin definir"));
+        assert!(verify(&firmado, &TRUST, STABLE, WINDOWS_X64, &Seen::default(), HOY).is_err());
+        assert!(orden(&d, &p, "comprobar @m1", &[], &[], HOY).0.is_err());
         // Otro instalador, o ya caducado.
         std::fs::write(d.ruta("sillar-setup.exe"), b"un instalador cambiado.").unwrap();
         assert!(orden(&d, &p, "comprobar @m1 --raices @. --artefacto @sillar-setup.exe", &[], &[], HOY).0.unwrap_err().contains("no es el del manifiesto"));
@@ -418,7 +418,7 @@ mod pruebas {
         let otra = Carpeta::new("negativas-otra");
         nueva_de_prueba(&otra, "raiz-a");
         falla(&FIRMAR.replace("@.", &otra.0.to_string_lossy()), &[FRASE], &["0.3.0"], "no la firma la raiz");
-        falla("firmar @cuerpo --clave @publicacion.clave --autorizacion @auth --salida @m1", &[FRASE], &["0.3.0"], "sin definir");
+        falla("firmar @cuerpo --clave @publicacion.clave --autorizacion @auth --salida @m1", &[FRASE], &["0.3.0"], "no la firma la raiz A");
         falla(&PREPARAR.replace("v0.3.0", "v0.3.1"), &[], &[], "no es la version de Cargo.toml");
         falla(&PREPARAR.replace("--primera", "--primer"), &[], &[], "opcion desconocida");
         falla(&PREPARAR.replace("--primera ", ""), &[], &[], "--anterior");

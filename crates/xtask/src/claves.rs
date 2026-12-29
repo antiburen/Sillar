@@ -599,7 +599,7 @@ pub mod pruebas {
         assert!(r.unwrap_err().contains("no son de esa publica"));
         // Sin publica con la que comparar, con la de publicacion, sin teclear nada o a base de fallos.
         let de_a = d.ruta("raiz-a.publica");
-        assert!(recupera(&d, &["raiz-a", &destino], &lineas).0.unwrap_err().contains("--publica"));
+        assert!(recupera(&d, &["raiz-a", &destino], &lineas).0.unwrap_err().contains("no son de esa publica"));
         assert!(recupera(&d, &["publicacion", &destino, "--publica", &de_a], &lineas).0.unwrap_err().contains("solo las raices"));
         assert!(recupera(&d, &["raiz-a", &destino, "--publica", &de_a], &[""]).0.unwrap_err().contains("no se ha recuperado"));
         assert!(recupera(&d, &["raiz-a", &destino, "--publica", &de_a], &["0"; INTENTOS]).0.unwrap_err().contains("no se ha recuperado"));
