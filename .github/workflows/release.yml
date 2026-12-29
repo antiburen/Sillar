@@ -99,18 +99,24 @@ jobs:
         run: |
           cat > notes-fijas.md <<'NOTES'
           ## Try it
-          Two downloads, the same browser:
-          - `sillar-setup-*-windows-x64.exe` installs it for your user, without administrator rights.
+          **Windows 11, 64-bit.** Two downloads, the same browser:
           - `sillar-*-windows-x64.zip` needs no installation: extract it and run `sillar.exe`.
+          - `sillar-setup-*-windows-x64.exe` installs it for your user, without administrator rights.
 
-          Windows 11, 64-bit.
+          **Linux preview.** Ubuntu 22.04 or later, or Debian 12, 64-bit, on Wayland:
+          `sudo apt install ./sillar_*_amd64.deb`
 
-          > **Early development software.** Sillar is not ready for daily use and has had no security audit.
-          > The executable is **not digitally signed**, so Windows SmartScreen will warn you ("Windows protected
+          > **Early software.** Sillar is not ready to be your daily browser and has had no external security audit.
+          >
+          > **On Windows** the program is **not digitally signed**, so SmartScreen will warn you ("Windows protected
           > your PC"): click *More info* → *Run anyway* if you trust it.
           >
-          > Verify the download with the attached `.sha256` file:
-          > `(Get-FileHash sillar-*-windows-x64.zip -Algorithm SHA256).Hash` must match its contents.
+          > **On Linux it is a preview.** It does **not** yet check whether a site's certificate has been revoked, nor
+          > whether it is in the public certificate logs, as the Windows version does: do not use it for banking or
+          > anything that matters. Sites that only speak TLS 1.2 do not open, and there is no graphics acceleration,
+          > WebGL, H.264 or AAC yet.
+          >
+          > Check your download against the attached `.sha256` file: `Get-FileHash` on Windows, `sha256sum -c` on Linux.
 
           ## What's changed
           NOTES
