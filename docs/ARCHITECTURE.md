@@ -311,11 +311,12 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | css | css-syntax, selectors, css-values, dom | facade: stylesheets, cascade, computed styles, invalidation; re-exports the interface of the previous three |
 | unicode | - | Unicode properties and normalization, without anything of the engine |
 | js-base | - | JS engine base: 8-byte value, strings, number-text conversion, BigInt |
+| js-mem | - | a vector that takes one pointer (one of the `unsafe` crates), for the property slots of objects |
 | js-syntax | js-base, unicode | JS engine front end: lexer, AST, parser with early errors, regular expressions |
 | js-compiler | js-base, js-syntax | JS engine compiler: AST to bytecode, scopes and captures |
 | temporal | - | `Temporal` without the engine: parsing, exact time arithmetic, calendars and the classes the script sees |
 | intl | js-base, unicode | the data and algorithms of `Intl` without the engine: CLDR and UCD tables, language tags, collation, plural rules, segmentation, number and date formatting |
-| js | js-base, unicode, js-syntax, js-compiler, intl, shmem, temporal | VM, GC, builtins, the `Intl` objects and modules, without knowing about the DOM; re-exports `Value` from js-base |
+| js | js-base, js-mem, unicode, js-syntax, js-compiler, intl, shmem, temporal | VM, GC, builtins, the `Intl` objects and modules, without knowing about the DOM; re-exports `Value` from js-base |
 | wasm | shmem | WebAssembly: decoder, validator and interpreter (no JIT), store and instantiation |
 | webapi-wasm | wasm, js, webapi-core | WebAssembly JS API (web API area) |
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |
@@ -437,6 +438,7 @@ own and the rest of the code is safe Rust by construction:
 | sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `sillar-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
 | sys-ffi | the raw FFI of the listed crates that talk to the system: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
+| js-mem | a vector that takes one pointer, for the objects of the JavaScript engine | `no_std` with `alloc`, only `Copy` elements; the standard `Vec` takes 24 bytes and did not leave room for properties inside the object |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 
 The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x comprobar` checks:

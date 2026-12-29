@@ -54,6 +54,9 @@ impl Value {
     /// Excepcion no capturable: interrupcion del anfitrion.
     #[doc(hidden)] // interno de sillar-js
     pub const TERMINATE: Value = Value(SPECIAL | 5);
+    /// Ranura de un objeto que aun no existe.
+    #[doc(hidden)] // interno de sillar-js
+    pub const VACANT: Value = Value(SPECIAL | 6);
 
     #[inline(always)]
     pub fn number(n: f64) -> Value {

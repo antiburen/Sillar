@@ -20,6 +20,7 @@ use crate::lexer::BinOp;
 use crate::numconv::to_int32;
 use crate::ops::{num_mod, num_pow};
 use crate::runtime::*;
+use crate::stack::WINDOW;
 use crate::value::*;
 
 pub(crate) enum Exit {
@@ -346,7 +347,7 @@ impl Runtime {
                 }
                 IcKind::Add if e.epoch == epoch && x.flags & (oflags::EXTENSIBLE | oflags::WATCHED) == oflags::EXTENSIBLE => {
                     x.shape = ShapeId(e.slot);
-                    let grown = push_slot(&mut self.heap.pool, &mut x.slots, v);
+                    let grown = x.slots.push(&mut self.heap.spare, v);
                     if grown != 0 {
                         self.heap.charge(grown);
                     }
@@ -575,12 +576,13 @@ impl Runtime {
         if code.flags & (class | flags::HAS_REST | flags::HAS_ARGS | flags::LAZY) != 0
             || self.frames.len() >= self.limits.call_depth
             || end > self.limits.stack_values
+            || code.nregs as usize > WINDOW
             || self.heap.obj(func).realm != self.heap.realm
         {
             return false;
         }
         self.stack.truncate(args + argc.min(code.nparams as usize));
-        self.stack.resize(end, Value::UNDEFINED);
+        self.stack.resize(end);
         let flags = if NEW { F_CONSTRUCT } else { 0 };
         self.frames.push(Frame { pc: 0, base: args as u32, func, this, new_target, dst, flags, co: None, realm: 0, argc: argc as u32 });
         true
@@ -695,11 +697,15 @@ impl Runtime {
         let mut base = self.frames[fi].base as usize;
         let mut pc = self.frames[fi].pc as usize;
         let mut ops = &code.ops[..];
-        let mut regs = &mut self.stack[base..base + code.nregs as usize];
+        // Las funciones con mas registros que la ventana van por el camino general.
+        if code.nregs as usize > WINDOW {
+            return Exit::Slow;
+        }
+        let Some(mut regs) = self.stack.window(base) else { return Exit::Slow };
 
         macro_rules! reg {
             ($r:expr) => {
-                regs[$r as usize]
+                regs[$r as usize & (WINDOW - 1)]
             };
         }
         macro_rules! sync {
@@ -707,14 +713,16 @@ impl Runtime {
                 self.frames[fi].pc = pc as u32
             };
         }
-        // Recupera la ventana de registros tras usar el runtime completo.
-        macro_rules! reload {
-            () => {
-                regs = &mut self.stack[base..base + code.nregs as usize]
-            };
-        }
-
         let exit = 'run: loop {
+            // Recupera la ventana de registros tras usar el runtime completo.
+            macro_rules! reload {
+                () => {
+                    match self.stack.window(base) {
+                        Some(w) => regs = w,
+                        None => break 'run Exit::Slow,
+                    }
+                };
+            }
             macro_rules! slow {
                 () => {{
                     pc -= 1;
@@ -877,6 +885,9 @@ impl Runtime {
                     }
                     code = &data.code;
                     ops = &code.ops[..];
+                    if code.nregs as usize > WINDOW {
+                        break 'run Exit::Slow;
+                    }
                     reload!();
                 }};
             }
@@ -1054,13 +1065,17 @@ impl Runtime {
                                 }
                             } else if let Some((s, n, left)) = str_num {
                                 // Cadena y numero (`'n' + i`): el numero pasa a texto sin ToPrimitive.
-                                let t = self.num_to_str(n);
-                                reload!();
-                                let Some(t) = t.as_str() else { slow!() };
-                                let (p, q) = if left { (s, t) } else { (t, s) };
-                                match self.heap.concat(p, q) {
-                                    Some(r) if self.heap.fits(0) => Value::str(r),
-                                    _ => slow!(),
+                                if let Some(r) = self.heap.concat_int(s, n, !left).filter(|_| self.heap.fits(0)) {
+                                    Value::str(r)
+                                } else {
+                                    let t = self.num_to_str(n);
+                                    reload!();
+                                    let Some(t) = t.as_str() else { slow!() };
+                                    let (p, q) = if left { (s, t) } else { (t, s) };
+                                    match self.heap.concat(p, q) {
+                                        Some(r) if self.heap.fits(0) => Value::str(r),
+                                        _ => slow!(),
+                                    }
                                 }
                             } else if let (Some(p), Some(q)) = (plain_num(x), plain_num(y)) {
                                 // Numeros con booleanos, null o undefined (`s += a > b`).
@@ -1285,7 +1300,7 @@ impl Runtime {
                                         && x.flags & (oflags::EXTENSIBLE | oflags::WATCHED) == oflags::EXTENSIBLE =>
                                 {
                                     x.shape = ShapeId(ic.slot);
-                                    let grown = push_slot(&mut self.heap.pool, &mut x.slots, v);
+                                    let grown = x.slots.push(&mut self.heap.spare, v);
                                     if grown != 0 {
                                         self.heap.charge(grown);
                                     }
@@ -1318,7 +1333,7 @@ impl Runtime {
                         }
                         if ic.shape == x.shape && ic.kind == IcKind::Def && x.flags & (oflags::EXTENSIBLE | oflags::WATCHED) == oflags::EXTENSIBLE {
                             x.shape = ShapeId(ic.slot);
-                            let grown = push_slot(&mut self.heap.pool, &mut x.slots, v);
+                            let grown = x.slots.push(&mut self.heap.spare, v);
                             if grown != 0 {
                                 self.heap.charge(grown);
                             }
@@ -1372,7 +1387,7 @@ impl Runtime {
                 Op::NewObj(d, n) => {
                     safepoint!();
                     let proto = Value::obj(self.protos[P::Object as usize]);
-                    let slots = self.heap.values(n as usize);
+                    let slots = self.heap.slots(n as usize);
                     reg!(d) = Value::obj(self.heap.alloc_obj(Object { proto: proto.into(), slots, flags: oflags::EXTENSIBLE, ..Object::default() }));
                 }
                 Op::NewArr(d, n) => {
@@ -1567,12 +1582,14 @@ impl Runtime {
                     code = &data.code;
                     ops = &code.ops[..];
                     // La ventana del marco terminado pudo acabar antes que la del llamante.
-                    self.stack.resize(base + code.nregs as usize, Value::UNDEFINED);
-                    reload!();
+                    self.stack.resize(base + code.nregs as usize);
                     if dst != NO_DST {
                         self.stack[dst as usize] = v;
-                        reload!();
                     }
+                    if code.nregs as usize > WINDOW {
+                        break 'run Exit::Slow;
+                    }
+                    reload!();
                 }
                 // Los campos de clase: el marco de su inicializador, sin llamarlo desde fuera del
                 // bucle. Los metodos privados van por el camino general.
@@ -1844,7 +1861,7 @@ impl Runtime {
     pub(crate) fn fit_stack(&mut self) {
         if let Some(f) = self.frames.last() {
             let n = self.heap.func(f.func).map_or(0, |d| d.code.nregs as usize);
-            self.stack.resize(f.base as usize + n, Value::UNDEFINED);
+            self.stack.resize(f.base as usize + n);
         }
     }
 

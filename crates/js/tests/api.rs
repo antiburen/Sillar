@@ -694,10 +694,10 @@ fn reparto_del_heap() {
     assert!((1000..1010).contains(&d(b.functions, a.functions)), "{b}");
     assert!((10..12).contains(&d(b.buffers, a.buffers)) && b.buffers.1 - a.buffers.1 >= 100_000, "{b}");
     assert!(d(b.strings, a.strings) >= 1000 && d(b.bigints, a.bigints) >= 1 && d(b.symbols, a.symbols) >= 1, "{b}");
-    // Las ranuras: 5 en cada grande y un vector por objeto con alguna.
+    // Las ranuras: 5 en cada grande, con un bloque para las que no caben en el objeto; las pequenas, dentro.
     assert!(b.slot_counts[5] - a.slot_counts[5] >= 1000 && b.slot_counts[2] - a.slot_counts[2] >= 1000, "{b}");
-    assert!(b.small_vectors - a.small_vectors >= 1000 * 32, "{b}");
-    assert!(b.slot_vectors.1 - a.slot_vectors.1 >= 1000 * (32 + 40), "{b}");
+    assert_eq!(b.small_vectors, a.small_vectors, "{b}");
+    assert!(b.slot_vectors.1 - a.slot_vectors.1 >= 1000 * 32, "{b}");
     // Lo que se suelta deja de contar.
     ev_in(&mut rt, "keep = null");
     rt.collect_garbage();

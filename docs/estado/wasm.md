@@ -166,6 +166,21 @@
     El bucle de despacho se instancia una vez por clase de memoria 0 (propia o compartida), con las mismas
     instrucciones rapidas y fusionadas en las dos: en sillar-codec compilado a WebAssembly (inflate y CRC32) la
     memoria compartida cuesta 1,13 veces la propia (2,5 cuando iba por `MemOp`); la propia no cambia (0,99).
+  - Llamadas y parejas fundidas (2026-12-29), medido con `examples/banco.rs` (formas de codigo C++; Xeon
+    E5-2450L, un nucleo fijo). La llamada directa a una funcion del propio modulo es una instruccion aparte
+    (`CallLocal`): no consulta la tabla de funciones del almacen, no relee el marco que acaba de apilar y pone a
+    cero pocas locales sin `memset`. Al final de la traduccion, `fuse_pairs` junta copias de argumentos con la
+    llamada, copia y retorno, cargas y almacenes seguidos con la misma base, carga + suma + almacen, carga f32 +
+    producto (+ suma, y de dos en dos), carga + salto de vuelta y la entrada y salida del marco en la pila de
+    memoria (`__stack_pointer`). Cada fundida hace lo mismo que las que sustituye, en el mismo orden, y ellas siguen
+    en su sitio para quien salte alli (`tests/pairs.rs`). Las llamadas al anfitrion ya no copian el tipo ni
+    reservan para sus resultados. Mediana de tiempo, antes y despues (ms): llamadas 1126 a 488, `call_indirect`
+    434 a 343, listas 276 a 176, pila 750 a 429, matrices f32 925 a 413, hash 359 a 248, anfitrion 455 a 237.
+    Particulas f64 tiene dos tiempos segun la ejecucion, antes (295 o 380) y despues (228 o 320). Controles
+    (aritmetica, `br_table`, CRC32, SIMD): entre -3 % y +1,5 %. Pasar de 256 variantes de `Ins` obliga a una etiqueta de 16 bits: el coste de
+    `BrCmpIFuel` y el destino de `I32AddIBrCmpI` van en 16 bits (si no caben, no se funden).
+  - El tiempo de algunas cargas depende de donde caigan la pila de valores y la memoria lineal en el monton (hasta
+    un 80 % entre ejecuciones del mismo binario): el banco cambia el hueco en cada repeticion y da la mediana.
 
 - Hilos (propuesta *threads*): memorias `shared` (en `sillar-shmem`: trozos de 64 KiB que se reservan al crecer;
   la memoria, su tabla de trozos y los trozos se cobran al presupuesto del proceso, tambien las memorias

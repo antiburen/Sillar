@@ -19,6 +19,9 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 - `cargo x ensayo-actualizacion` (update rehearsal): builds the browser with its `ensayo` feature, installs
   version A in a temporary folder, serves B on 127.0.0.1 and walks the whole update and its failure paths.
   Throwaway keys, a fake registry and no visible windows. Windows only.
+- `cargo x perfil --salida f`: the profile the published executable is compiled with (`-Cprofile-use`). It runs the
+  JavaScript and WebAssembly interpreters, instrumented, on training programs (`pruebas/perfil/pagina.js` and the
+  `banco` example of `sillar-wasm`). Needs the `llvm-tools` component of rustup.
 - `cargo x deb [--exe f] [--salida d] [--exigir]`: the Debian and Ubuntu package, built from an existing release
   executable with the files of `packaging/linux/` (`ar`, `tar` and PNG written here, gzip from `sillar-codec`). The
   `Depends` line comes from the executable itself; an unknown library or symbol version is an error. Dates come from
@@ -113,5 +116,5 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 ## Key files
 `src/comprobar.rs`, `src/confinamiento.rs`, `src/capas.rs`, `src/api.rs`, `src/vigilar.rs`, `src/alcance.rs`, `src/probar.rs`,
 `src/corredor.rs`, `src/historial.rs`, `src/ejecucion.rs`, `src/presupuestos.rs`, `src/suites.rs`,
-`src/tabla.rs`, `src/deb.rs`, `src/deb_formatos.rs`, `src/elf.rs`, `src/minimos.rs`, `src/grafo.rs`, `src/protocolo.rs`, `src/archivos.rs`, `src/diff.rs`, `src/json.rs`,
+`src/tabla.rs`, `src/deb.rs`, `src/deb_formatos.rs`, `src/elf.rs`, `src/minimos.rs`, `src/perfil.rs`, `src/grafo.rs`, `src/protocolo.rs`, `src/archivos.rs`, `src/diff.rs`, `src/json.rs`,
 `src/toml.rs`.

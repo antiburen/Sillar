@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 sillar-js-base.workspace = true
+sillar-js-mem.workspace = true
 sillar-unicode.workspace = true
 sillar-intl.workspace = true
 sillar-js-syntax.workspace = true

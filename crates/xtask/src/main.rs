@@ -33,6 +33,7 @@ mod historial;
 use sillar_codec::json;
 mod minimos;
 mod omitidas;
+mod perfil;
 mod presupuestos;
 mod probar;
 mod proceso;
@@ -135,6 +136,11 @@ cargo x <orden>
       fechas son las de SOURCE_DATE_EPOCH o, sin ella, fijas: del mismo ejecutable sale el mismo archivo.
       Con --exigir falla si el ejecutable pide una glibc posterior a la minima (2.35).
 
+  perfil --salida <archivo>
+      El perfil para compilar el ejecutable publicado (`-Cprofile-use=<archivo>` en RUSTFLAGS): ejecuta
+      los interpretes de JavaScript y WebAssembly instrumentados con sus programas de entrenamiento.
+      Pide el componente llvm-tools (`rustup component add llvm-tools`).
+
   clave nueva raiz-a|raiz-b|publicacion <carpeta>
       Crea una clave de firma de las actualizaciones: la privada cifrada con una frase que se teclea
       sin eco, y la publica. La carpeta esta fuera de cualquier repositorio. Una raiz ensena su semilla para
@@ -213,6 +219,7 @@ fn main() -> ExitCode {
         }
         Some("autoridades") => decir(autoridades::ejecutar(&raiz, &args[1..])),
         Some("deb") => decir(deb::ejecutar(&raiz, &args[1..])),
+        Some("perfil") => decir(perfil::ejecutar(&raiz, &args[1..])),
         Some("codificaciones") => codificaciones::ejecutar(&raiz, args.get(1), tiene("--comprobar")),
         Some("formato-pendiente") => comprobar::formato_pendiente(&raiz, tiene("--crear")),
         Some("ensayo-actualizacion") => decir(ensayo::ejecutar(&raiz, &args[1..])),

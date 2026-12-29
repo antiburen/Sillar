@@ -65,6 +65,10 @@ potencias de 5 calculadas al primer uso; se comprueba contra la biblioteca estan
 y barridos de exponentes. Unica diferencia: justo en medio de dos candidatos se elige el par, como recomienda la
 especificacion y hace V8 (la biblioteca estandar redondea hacia arriba).
 
+Textos y JSON: `JSON.parse` se compila una vez para texto estrecho y otra para texto ancho, sin mirar la anchura en
+cada caracter; `JSON.stringify` escribe los enteros en el propio resultado; cadena mas entero (`'k' + i`) crea solo la
+cadena final si cabe en la celda (22 unidades), y `join` anade las cadenas planas del array sin copiarlas antes.
+
 Recolector generacional sin mover objetos: las recolecciones menores (cada 1-4 MiB nuevos, una fraccion del limite del heap)
 solo recorren lo creado desde la anterior, lo viejo modificado (barrera de escritura en objetos y celdas) y las raices; la
 completa llega cuando el heap supera su umbral. En el modo de estres cada menor se comprueba con un marcado completo.

@@ -218,6 +218,8 @@ mod ops;
 mod order;
 mod perfil;
 mod runtime;
+mod slots;
+mod stack;
 mod stdlib;
 mod structured;
 mod temporal;

@@ -91,6 +91,15 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         ffi: false,
         path: false,
     },
+    CrateUnsafe {
+        dir: "crates/js-mem",
+        motivo: "vector de un puntero para los objetos del motor de JavaScript",
+        // Solo memoria: ni simbolos, ni sistema operativo, ni codigo de fuera de su carpeta.
+        vetado: &["link_section", "no_mangle", "export_name", "global_asm", "asm!", "transmute", "include_str", "include_bytes", "externcratestd", "std::"],
+        no_std: false,
+        ffi: false,
+        path: false,
+    },
     CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
     CrateUnsafe {
         dir: "crates/sys-devices",

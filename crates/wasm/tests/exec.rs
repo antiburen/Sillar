@@ -1419,3 +1419,31 @@ fn rounding_a_signalling_nan_quiets_it() {
         }
     }
 }
+
+/// Mas argumentos que los que el anfitrion recibe sin reservar, y un resultado `v128` (dos ranuras)
+/// delante de otro escalar.
+#[test]
+fn host_call_with_many_arguments_and_v128_results() {
+    struct Sum;
+    impl Host for Sum {
+        fn call(&mut self, _store: &mut Store, _id: u32, args: &[Val]) -> Result<Vec<Val>, Trap> {
+            let sum: i32 = args.iter().enumerate().map(|(k, a)| if let Val::I32(x) = a { x * (k as i32 + 1) } else { 0 }).sum();
+            Ok(vec![Val::V128(sum as u128 | (7u128 << 64)), Val::I32(sum + 1)])
+        }
+    }
+    let cm = sillar_wasm::compile(&wasm(
+        "(module
+  (import \"h\" \"sum\" (func $sum (param i32 i32 i32 i32 i32 i32 i32 i32 i32) (result v128 i32)))
+  (func (export \"run\") (result i32) (local v128 i32)
+    (call $sum (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 2))
+    local.set 1
+    local.set 0
+    (i32.add (i32.add (i32x4.extract_lane 0 (local.get 0)) (i32x4.extract_lane 2 (local.get 0))) (local.get 1))))",
+    ))
+    .expect("compila");
+    let mut s = Store::new();
+    let ft = FuncType { params: vec![ValType::I32; 9], results: vec![ValType::V128, ValType::I32] };
+    let f = Extern::Func(s.alloc_host_func(&ft, 0));
+    let i = s.instantiate(&cm, &[f], &mut Sum).expect("instancia");
+    assert_eq!(s.call(func(&s, i, "run"), &[], &mut Sum), Ok(vec![Val::I32(54 + 7 + 55)]));
+}

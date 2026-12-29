@@ -29,7 +29,7 @@ concurrency:
 jobs:
   release:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -53,17 +53,20 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup default stable
+          rustup component add llvm-tools
           rustc -vV
       # --remap-path-prefix: el ejecutable no lleva la ruta de la carpeta de trabajo del runner.
       # crt-static: no necesita VCRUNTIME140.dll, que un Windows recien instalado no trae.
       # DEPENDENTLOADFLAG (0x800, solo System32): una DLL dejada junto al programa no se carga.
+      # cargo x perfil: los interpretes se compilan segun lo que ejecutan de verdad (crates/xtask/README.md).
       # SILLAR_PUBLICACION: solo lo compilado asi busca versiones nuevas (sillar-updater).
       - name: Compilar
         env:
           SILLAR_PUBLICACION: "1"
         run: |
           export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup -C target-feature=+crt-static -C link-arg=/DEPENDENTLOADFLAG:0x800"
-          cargo build --release --locked -p sillar
+          cargo x perfil --salida "$RUNNER_TEMP/sillar.profdata"
+          RUSTFLAGS="$RUSTFLAGS -Cprofile-use=$(cygpath -m "$RUNNER_TEMP/sillar.profdata")" cargo build --release --locked -p sillar
       # Sobre el ejecutable ya hecho, por si algo cambiara como se compila: ni claves de prueba (una compilacion
       # de ensayo lleva la marca dentro) ni dependencia de Visual C++.
       - name: No es de ensayo ni pide VCRUNTIME140
@@ -138,7 +141,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.linux
     needs: release
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -155,6 +158,7 @@ jobs:
         run: |
           rustup update stable --no-self-update
           rustup default stable
+          rustup component add llvm-tools
           rustc -vV
       # Sin tabla de simbolos (la quita el enlazador): un panico sigue diciendo archivo y linea; con
       # `RUST_BACKTRACE` no habria nombres de funcion. `cargo x deb --exigir` lo comprueba.
@@ -163,7 +167,8 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: symbols
         run: |
           export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=.cargo --remap-path-prefix=$HOME/.rustup=.rustup"
-          cargo build --release --locked -p sillar
+          cargo x perfil --salida "$RUNNER_TEMP/sillar.profdata"
+          RUSTFLAGS="$RUSTFLAGS -Cprofile-use=$RUNNER_TEMP/sillar.profdata" cargo build --release --locked -p sillar
       # La fecha del paquete es la del commit. --exigir: falla si el ejecutable pide una glibc posterior
       # o lleva simbolos.
       - name: Empaquetar

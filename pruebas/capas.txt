@@ -42,6 +42,8 @@ crate sillar-url        0  dev:sillar-sys
 crate sillar-encoding   0  dev:sillar-sys
 crate sillar-dom        0
 crate sillar-js-base    0
+# Un vector de un puntero para las ranuras de los objetos (uno de los crates con `unsafe`).
+crate sillar-js-mem     0
 # Propiedades Unicode y normalizacion, sin nada del motor.
 crate sillar-unicode    0
 # Datos y algoritmos de Intl: nada del motor (una capa por debajo de sillar-js, que es quien los usa).
@@ -124,7 +126,7 @@ crate sillar-js-compiler 2 sillar-js-base sillar-js-syntax
 crate sillar-gpuhost    6  sillar-sys sillar-protocol sillar-gpuproc sillar-webgl sillar-host-base sillar-sys-gpu
 crate sillar-net        5  sillar-sys sillar-replace sillar-crypto sillar-codec sillar-url sillar-tls sillar-idb dev:sillar-net
 crate sillar-layout     3  sillar-dom sillar-css sillar-text sillar-corners dev:sillar-sys
-crate sillar-js         4  sillar-js-base sillar-unicode sillar-js-syntax sillar-js-compiler sillar-shmem sillar-temporal sillar-intl dev:sillar-sys
+crate sillar-js         4  sillar-js-base sillar-js-mem sillar-unicode sillar-js-syntax sillar-js-compiler sillar-shmem sillar-temporal sillar-intl dev:sillar-sys
 crate sillar-webapi-host 3 sillar-url sillar-dom sillar-css sillar-webgl sillar-arch
 # Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: sillar-codec y sillar-crypto
 # (cifrado) en F1; sillar-image, sillar-text y sillar-gfx en F2 (docs/estado/pdf.md).

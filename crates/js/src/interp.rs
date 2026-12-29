@@ -82,11 +82,11 @@ impl Runtime {
     pub(crate) fn set_fn_props(&mut self, f: ObjId, len: Value, name: Value, has_proto: bool) {
         if let Some(shape) = self.init_shapes[has_proto as usize] {
             // Todas las funciones nacen con la misma forma: se asigna de una vez.
-            let slots = self.heap.values(2 + has_proto as usize);
+            let mut slots = self.heap.slots(2 + has_proto as usize);
+            slots.fill(&[len, name, Value::EMPTY][..2 + has_proto as usize]);
             let ob = self.heap.obj_mut(f);
             ob.shape = shape;
             ob.slots = slots;
-            ob.slots.extend_from_slice(&[len, name, Value::EMPTY][..2 + has_proto as usize]);
             return;
         }
         self.heap.add_prop(f, atom::LENGTH, A_C, len);
@@ -165,7 +165,7 @@ impl Runtime {
             let rest = if code.flags & flags::HAS_REST != 0 && argc > np { self.stack[args + np..args + argc].to_vec() } else { Vec::new() };
             let list = if code.flags & flags::HAS_ARGS != 0 { self.stack[args..args + argc].to_vec() } else { Vec::new() };
             self.stack.truncate(base + n);
-            self.stack.resize(base + nregs, Value::UNDEFINED);
+            self.stack.resize(base + nregs);
             if code.flags & flags::HAS_REST != 0 {
                 let a = self.new_array(rest);
                 self.stack[base + code.rest_reg as usize] = Value::obj(a);
@@ -176,7 +176,7 @@ impl Runtime {
             }
         } else {
             self.stack.truncate(base + n);
-            self.stack.resize(base + nregs, Value::UNDEFINED);
+            self.stack.resize(base + nregs);
         }
         self.frames.push(Frame { pc: 0, base: base as u32, func, this, new_target, dst, flags: fl, co: None, realm: prev, argc: argc as u32 });
         Ok(())
@@ -213,8 +213,8 @@ impl Runtime {
         let len = Value::number(n as f64);
         if let Some(shape) = self.init_shapes[2 + strict as usize] {
             // Todos los de una clase nacen con la misma forma: se asigna de una vez.
-            let mut slots = self.heap.values(3);
-            slots.extend_from_slice(&[len, values, callee]);
+            let mut slots = self.heap.slots(3);
+            slots.fill(&[len, values, callee]);
             let ob = self.heap.obj_mut(o);
             ob.shape = shape;
             ob.slots = slots;

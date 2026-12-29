@@ -449,7 +449,7 @@ pub(crate) type SignalHook = Rc<dyn Fn(&mut Runtime) -> bool>;
 /// Runtime de JavaScript: un heap, un objeto global y una cola de microtareas.
 pub struct Runtime {
     pub(crate) heap: Heap,
-    pub(crate) stack: Vec<Value>,
+    pub(crate) stack: crate::stack::Stack,
     pub(crate) frames: Vec<Frame>,
     /// Datos de funcion de los marcos llamantes que `run_fast` ha entrado (ver alli).
     pub(crate) callers: Vec<Rc<FuncData>>,
@@ -667,7 +667,7 @@ impl Runtime {
         };
         let mut rt = Runtime {
             heap,
-            stack: Vec::new(),
+            stack: Default::default(),
             frames: Vec::new(),
             callers: Vec::new(),
             natives: Vec::new(),

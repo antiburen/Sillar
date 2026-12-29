@@ -1,0 +1,21 @@
+# Interfaz publica de sillar-js-mem (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+ThinVec:: const fn new() -> ThinVec<T>
+ThinVec:: fn capacity(&self) -> usize
+ThinVec:: fn clear(&mut self)
+ThinVec:: fn extend_from_slice(&mut self, s: &[T])
+ThinVec:: fn is_empty(&self) -> bool
+ThinVec:: fn is_unallocated(&self) -> bool
+ThinVec:: fn len(&self) -> usize
+ThinVec:: fn push(&mut self, v: T)
+ThinVec:: fn resize(&mut self, n: usize, v: T)
+ThinVec:: fn truncate(&mut self, n: usize)
+ThinVec:: fn with_capacity(cap: usize) -> ThinVec<T>
+impl<T: Copy> Clone for ThinVec<T>
+impl<T: Copy> Default for ThinVec<T>
+impl<T: Copy> Deref for ThinVec<T>
+impl<T: Copy> DerefMut for ThinVec<T>
+impl<T: Copy> Drop for ThinVec<T>
+impl<T: Copy> ThinVec<T>
+struct ThinVec<T: Copy>
+unsafe impl<T: Copy + Send> Send for ThinVec<T>
+unsafe impl<T: Copy + Sync> Sync for ThinVec<T>
