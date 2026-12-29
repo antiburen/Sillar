@@ -1,60 +1,108 @@
-# Sillar
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/escaparate/wall-dark.png">
+    <img src="docs/escaparate/wall-light.png" width="100%" alt="A wall of 157 stones, one for each of Sillar's crates, under the title: a web browser written from scratch in Rust">
+  </picture>
+</p>
 
-A web browser written from scratch in Rust: its own HTML/CSS engine, JavaScript engine, networking stack and
-user interface, with no third-party crates. Chromium serves as a reference for architecture and user
-experience, not as a code base.
+**Sillar is a complete web browser written from scratch in Rust: 951,214 lines, 157 crates of our own and not a single
+third-party one. One person directs it and AI agents write the code. The first commit was on 15 December 2026.**
 
-*[Leer en español](README.es.md)*
+### [Download for Windows](https://github.com/sillar-dev/Sillar/releases/latest) · [Linux preview (.deb)](https://github.com/sillar-dev/Sillar/releases/latest) · [sillar.dev](https://sillar.dev)
 
-**Status: early development. Sillar renders real websites and runs their scripts, but it is not ready for
-daily use and has not had a security audit.**
+Unzip it and run `sillar.exe`: one file of 36 MB, nothing to install. *[Leer en español](README.es.md)*
 
-## Goals
+<p align="center">
+  <a href="https://sillar.dev"><img src="docs/escaparate/demo.webp" width="960" alt="Sillar opening GitHub, Desmos, Google Maps, a three.js scene, VS Code, Photopea, a PDF and a YouTube video, one after another"></a>
+  <br><sub>One take, no cuts, not sped up. The wall above was drawn by Sillar too.</sub>
+</p>
 
-- **Privacy and security by default:** no telemetry, site-isolated renderer processes in a sandbox, and
-  third-party cookies blocked by default.
-- **Measured memory use,** with explicit budgets.
-- **Operating system APIs for cryptography and certificate validation;** the rest is written in this
-  repository.
+> [!WARNING]
+> **Early software.** It opens the real web, but it has had no external security audit and is not ready to be your daily
+> browser. The program is not digitally signed yet, so Windows will warn you when you open it: check the SHA-256 next to
+> the download, then *More info → Run anyway*.
 
-These are design goals. [docs/STATUS.md](docs/STATUS.md) describes what already works (the per-area files it links
-to are in Spanish).
+## Not a Chromium shell
 
-## What is in the tree
+HTML, CSS, layout, JavaScript, WebAssembly, networking, fonts, images, codecs, PDF, graphics and the interface: every
+line is in this repository. `Cargo.lock` lists 157 packages, and all 157 are ours.
 
-Around 50 crates in a single Cargo workspace. Among them:
+| | |
+|---|---|
+| **JavaScript** | Bytecode VM with its own garbage collector. Passes 47,826 test262 tests (97.6 % of the suite, internationalisation aside). |
+| **WebAssembly** | Interpreter with SIMD, threads, exceptions and GC. Passes the whole core specification suite. |
+| **CSS** | Grid, flexbox, container queries, cascade layers, view transitions, scroll-driven animations. |
+| **Graphics** | Canvas 2D, SVG, WebGL 1 and 2 (over 99 % of the Khronos conformance checks). |
+| **Media** | YouTube in 4K at 60 frames per second: 1 frame dropped out of 2,381. Our own VP9, VP8, Opus, Vorbis, FLAC and MP3 decoders; the graphics card takes over for 4K. |
+| **PDF** | A built-in viewer that runs in its own sandboxed process. |
+| **The browser** | Tabs, profiles, incognito, downloads, passwords, passkeys, back-forward cache. |
 
-- **Parsing and layout:** HTML parser, DOM, CSS cascade and layout (block, inline, flex, grid, tables), and text
-  shaping.
-- **Scripting:** a JavaScript engine (ES2023, bytecode VM, own garbage collector) with ES modules and workers, and Web APIs such as fetch, IndexedDB,
-  WebCrypto, Cache Storage, BroadcastChannel and Web Locks.
-- **WebAssembly:** an interpreter that passes the core specification test suite.
-- **Graphics:** Canvas 2D, and WebGL on the GPU process.
-- **Media:** audio and video through Media Foundation in a separate media process, MSE, and our own VP9 decoder.
-- **Processes and security:** a multi-process architecture (browser, renderers, network, GPU, media) with a
-  hardened IPC protocol and Content Security Policy.
-- **Viewer:** a built-in PDF viewer, in progress.
+## For AI agents and scripts
 
-## Building
+```sh
+sillar --headless --screenshot=page.png https://example.com
+sillar --headless --dump-text https://example.com
+sillar mcp        # an MCP server on standard input and output
+```
 
-You need Windows 11, stable Rust (edition 2024) and the Visual Studio Build Tools.
+The MCP server speaks over standard input and output, opens no network port, and works in a temporary profile that is
+deleted when it ends. [How to use it](docs/HEADLESS.md).
+
+## Compared with Chrome
+
+Both on the same PC (i5-12600KF), with nothing else running. Chrome is version 159.
+
+| Windows, private memory | Sillar | Chrome |
+|---|---:|---:|
+| One text page | **82 MiB** | 246 MiB |
+| Four tabs | **138 MiB** | 320 MiB |
+
+| Linux, without a window | Sillar | Chrome | chrome-headless-shell |
+|---|---:|---:|---:|
+| Open a small page, print its HTML, exit | 122 ms | 211 ms | **85 ms** |
+| Same, a page of 20,000 elements as a PNG | 269 ms | 382 ms | **234 ms** |
+| Peak memory on that page | **101 MiB** | 484 MiB | 297 MiB |
+| 200 pages one after another | 8.4 s | 3.0 s | **2.0 s** |
+| JavaScript: sort 200,000 numbers | **31 ms** | 52 ms | 50 ms |
+| JavaScript: allocate many objects | 227 ms | 13 ms | **12 ms** |
+| JavaScript: recursive calls | 42 ms | **3 ms** | **3 ms** |
+| Installed size | **38 MiB** | 413 MiB | 281 MiB |
+
+We use less memory and disk, and lose clearly in JavaScript: of the eight tests, Chrome wins seven.
+On Windows, Chrome ran headless and without its built-in extensions, which is the lightest it gets.
+
+How the Linux figures were measured, and how to repeat them: [bench/](bench/).
+
+## What it cannot do yet
+
+- **Heavy web apps are slower than in Chrome.** JavaScript is interpreted: there is no JIT.
+- **No video calls, no extensions, no DRM** (so no Netflix).
+- **Windows still helps** with H.264, HEVC and AAC decoding, TLS and certificates, and shader compilation.
+- **Linux is a preview.** No GPU, no WebGL, no H.264 or AAC, and sites that only speak TLS 1.2 do not open. It uses our
+  own TLS 1.3, which **does not yet check whether
+  a certificate has been revoked, nor the public certificate logs**: do not use it for anything that matters.
+- **Some sites turn it away** because they do not know its name. WhatsApp Web does today.
+
+Found a site that breaks? [Tell us which one](https://github.com/sillar-dev/Sillar/issues).
+
+## Who writes it
+
+One person sets the goals and the rules, and decides what is published. AI agents write the code and the tests. In two
+weeks: 2,349 commits, 8,556 tests of our own and 156 million tokens, about $11,500 at API list prices.
+
+## Build it
+
+Windows 11, stable Rust and the Visual Studio Build Tools:
 
 ```
-cargo test --workspace
 cargo run --release -p sillar
 ```
 
-The architecture and the project rules are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/RULES.md](docs/RULES.md). Code comments, tool messages and the per-area status files
-are in Spanish.
+[Architecture](docs/ARCHITECTURE.md) · [Project rules](docs/RULES.md) · [What works, area by area](docs/STATUS.md).
+Code comments and the per-area notes are in Spanish.
 
 ## License
 
-Copyright (C) 2026 sillar-dev
-
-Sillar is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
-It comes with no warranty. Any third-party data it includes keeps its own license, stated next to it and
-listed in [docs/RULES.md](docs/RULES.md).
-
-Sillar is currently a solo project. Issues, bug reports about websites that do not render correctly, and
-architectural feedback are very welcome. Pull requests are not being accepted yet.
+Copyright (C) 2026 sillar-dev. Free software under the [GNU GPL, version 3](LICENSE) (`GPL-3.0-only`), with no warranty.
+Third-party data keeps its own licence, listed in [docs/RULES.md](docs/RULES.md). Pull requests are not being accepted
+yet; issues are very welcome.
