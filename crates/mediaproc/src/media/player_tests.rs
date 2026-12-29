@@ -528,18 +528,19 @@ impl Fake {
     /// mientras se le pida esperar. Con los datos anadidos tiene que llegar; el tope de espera
     /// solo corta un video parado para siempre.
     fn play_until(&mut self, target: i64, what: &str) {
-        self.play_paced(target, what, Duration::from_millis(1));
+        self.play_within(target, what, i64::MAX);
     }
 
-    /// Lo mismo, con un fotograma de reloj cada `pace`: a uno por milisegundo, un equipo lento no
-    /// llega a ensenar los ultimos.
-    fn play_paced(&mut self, target: i64, what: &str, pace: Duration) {
+    /// Lo mismo, sin que el reloj se adelante mas de `lead` a lo que se ve en la GPU: en un equipo
+    /// lento correria hasta el final sin que diese tiempo a ensenar los ultimos.
+    fn play_within(&mut self, target: i64, what: &str, lead: i64) {
         let until = Instant::now() + Duration::from_secs(120);
         while !self.ended && self.control.clock() < target {
             self.pictures();
             let wait = self.control.media_flags() & MEDIA_STARVING != 0;
             let mut clock = self.control.clock();
-            if !wait {
+            let ahead = clock.saturating_sub(self.gpu.lock().unwrap().shown) > lead;
+            if !wait && !ahead {
                 let next = (clock + FRAME).min(target);
                 clock = self.control.video_limit().map_or(next, |l| next.min(l.max(clock)));
             }
@@ -552,7 +553,7 @@ impl Fake {
                 self.gpu.lock().unwrap().shown / 10_000,
                 self.soft_shown / 10_000
             );
-            std::thread::sleep(pace);
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -909,7 +910,7 @@ fn replacing_what_is_being_watched_never_shows_older_pictures() {
     store.apply(sillar_protocol::MseOp::Remove { track: 1, start: 0, end: FRAME * 1000 }).unwrap();
     append("rehacer-b", (640, 360, 90));
     store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
-    f.play_paced(i64::MAX, "tras el cambio", Duration::from_millis(8));
+    f.play_within(i64::MAX, "tras el cambio", FRAME * 5);
     let g = f.gpu.lock().unwrap();
     assert_eq!(g.opens, 2, "otro decodificador");
     assert!(g.history.is_sorted(), "hacia atras: {:?}", g.history.iter().map(|t| t / FRAME).collect::<Vec<_>>());
