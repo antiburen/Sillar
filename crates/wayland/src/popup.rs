@@ -117,6 +117,9 @@ impl<P: Platform> Client<P> {
             (w.surface, w.xdg, w.toplevel) = (surface, xdg, role_object);
             (w.viewport, w.fraction) = (viewport, fraction);
         }
+        if self.offline.is_some() {
+            self.offline_configure(id, crate::window::State::Normal)?;
+        }
         Ok(())
     }
 

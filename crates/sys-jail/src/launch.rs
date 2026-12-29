@@ -373,13 +373,18 @@ fn details(error: &io::Error) -> Option<&Refused> {
     error.get_ref().and_then(|e| e.downcast_ref::<Refused>())
 }
 
-/// El error de no poder crear los espacios, con lo que suele faltar.
+/// El error de no poder crear los espacios, con lo que hay que hacer en la misma frase.
 fn no_namespaces(what: &str, errno: i32) -> io::Error {
-    let message = format!(
-        "aislamiento, espacios de usuario: el sistema no deja crearlos a este programa ({what}, error {errno}). En Ubuntu 23.10 y \
-         posteriores hace falta un perfil de AppArmor con `userns,` para la ruta del ejecutable"
-    );
-    refused(what != "clone", format!("user namespaces, {what}, errno {errno}"), message)
+    // Si `clone` los da y falla lo de despues, es AppArmor; si no los da, el nucleo o el contenedor.
+    let unusable = what != "clone";
+    let remedy = if unusable {
+        "dale a la ruta del ejecutable un perfil de AppArmor con `userns,` (el paquete de Sillar lo deja puesto en /opt/sillar)"
+    } else {
+        "permite los espacios de usuario sin privilegios (en un contenedor, con un perfil de seguridad que los deje crear; en un Debian \
+         antiguo, con sudo sysctl kernel.unprivileged_userns_clone=1)"
+    };
+    let message = format!("aislamiento, espacios de usuario: el sistema no deja crearlos a este programa ({what}, error {errno}): {remedy}");
+    refused(unusable, format!("user namespaces, {what}, errno {errno}"), message)
 }
 
 /// Si el fallo de [`launch`] o [`probe`] es el que arregla un perfil de AppArmor.
@@ -471,6 +476,16 @@ mod tests {
         assert!(lacks_profile(&no_namespaces("uid_map", 1)));
         assert!(!lacks_profile(&no_namespaces("clone", 1)));
         assert!(!lacks_profile(&io::Error::other("otra cosa")));
+    }
+
+    /// Quien no ve la ventana solo tiene esta linea: una frase que dice que hacer, segun la causa.
+    #[test]
+    fn without_namespaces_one_sentence_says_what_to_do() {
+        for (what, remedy) in [("uid_map", "perfil de AppArmor con `userns,`"), ("clone", "permite los espacios de usuario sin privilegios")] {
+            let said = no_namespaces(what, 1).to_string();
+            assert!(said.contains(remedy), "{said}");
+            assert!(!said.contains(". ") && !said.contains('\n'), "{said}");
+        }
     }
 
     /// A quien no lee español se le dice la causa sin el resto del mensaje.

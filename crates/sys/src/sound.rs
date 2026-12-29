@@ -33,8 +33,11 @@ fn socket_of(server: Option<OsString>, runtime: Option<PathBuf>, xdg: Option<Pat
     runtime.or_else(|| Some(xdg?.join("pulse"))).map(|dir| dir.join("native"))
 }
 
-/// Donde esta el socket, si hay uno. No espera a nadie.
+/// Donde esta el socket, si hay uno. No espera a nadie. Sin pantalla (`set_headless`) no lo hay.
 pub fn server() -> Option<PathBuf> {
+    if sillar_desktop::window::headless() {
+        return None;
+    }
     socket_of(std::env::var_os("PULSE_SERVER"), path("PULSE_RUNTIME_PATH"), path("XDG_RUNTIME_DIR")).filter(|p| p.exists())
 }
 

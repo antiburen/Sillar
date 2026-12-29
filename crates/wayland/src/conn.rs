@@ -50,6 +50,8 @@ pub struct Connection<F> {
     pub(crate) input_fds: VecDeque<F>,
     output: Vec<u8>,
     output_fds: Vec<F>,
+    /// No hay nadie al otro lado: ver [`Connection::mute`].
+    mute: bool,
 }
 
 impl<F> Connection<F> {
@@ -63,7 +65,13 @@ impl<F> Connection<F> {
             input_fds: VecDeque::new(),
             output: Vec::new(),
             output_fds: Vec::new(),
+            mute: false,
         }
+    }
+
+    /// Desde ahora no se escribe nada y lo que se suelta queda libre ya: no habra `delete_id`.
+    pub fn mute(&mut self) {
+        self.mute = true;
     }
 
     pub fn object(&self, id: u32) -> Option<Object> {
@@ -106,7 +114,11 @@ impl<F> Connection<F> {
 
     /// Ya no interesa: el identificador sigue ocupado hasta que el servidor lo confirme.
     pub fn retire(&mut self, id: u32) {
-        if let Some(o) = self.objects.get_mut(&id) {
+        if self.mute {
+            if self.objects.remove(&id).is_some() {
+                self.free.push(id);
+            }
+        } else if let Some(o) = self.objects.get_mut(&id) {
             o.dead = true;
         }
     }
@@ -121,6 +133,9 @@ impl<F> Connection<F> {
     }
 
     pub fn request(&mut self, object: u32, opcode: u16, args: &[Arg<'_>]) -> Result<(), Error> {
+        if self.mute {
+            return Ok(());
+        }
         wire::write(&mut self.output, object, opcode, args)?;
         if self.output.len() > MAX_OUTPUT {
             return Err(Error::Protocol("el compositor no lee lo que se le envia"));
@@ -130,7 +145,9 @@ impl<F> Connection<F> {
 
     /// El descriptor del ultimo mensaje pedido.
     pub fn attach_fd(&mut self, fd: F) {
-        self.output_fds.push(fd);
+        if !self.mute {
+            self.output_fds.push(fd);
+        }
     }
 
     pub fn push_input(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = F>) -> Result<(), Error> {

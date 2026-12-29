@@ -4,6 +4,7 @@ use crate::Error;
 use crate::conn::{Connection, DISPLAY, Object, Role};
 use crate::cursor::Cursor;
 use crate::data::Data;
+use crate::headless::{Offline, SCREEN};
 use crate::input::{Area, Button, Input};
 use crate::lock::Lock;
 use crate::proto::{self, Kind};
@@ -223,6 +224,8 @@ pub struct Client<P: Platform> {
     pub(crate) exporter: Option<u32>,
     /// Las vallas pedidas y las ya pasadas.
     fences: (u32, u32),
+    /// Sin compositor (ver [`Client::headless`]).
+    pub(crate) offline: Option<Offline>,
 }
 
 impl<P: Platform> Client<P> {
@@ -231,7 +234,28 @@ impl<P: Platform> Client<P> {
         let mut conn = Connection::new();
         let registry = conn.create(Kind::Registry, 1, Role::None)?;
         conn.request(DISPLAY, proto::display::GET_REGISTRY, &[Arg::Uint(registry)])?;
-        let mut client = Client {
+        let mut client = Client::blank(platform, conn, registry);
+        client.sync(0)?;
+        Ok(client)
+    }
+
+    /// Un cliente sin compositor: no manda nada y el mismo se contesta lo que aquel contestaria. Las ventanas
+    /// quedan en memoria, con el tamano pedido y escala 1, en un monitor inventado; el portapapeles, tambien.
+    pub fn headless(platform: P) -> Client<P> {
+        let mut conn = Connection::new();
+        conn.mute();
+        let mut client = Client::blank(platform, conn, 0);
+        client.ready = true;
+        client.offline = Some(Offline::default());
+        (client.compositor, client.shm, client.wm_base) = ((0, 1), (0, 1), (0, 1));
+        let data = Output { size: SCREEN, refresh_mhz: 60_000, scale: 1 };
+        client.outputs.push(OutputObject { name: 0, id: 0, version: 1, turned: false, data });
+        client.data.offline_selections();
+        client
+    }
+
+    fn blank(platform: P, conn: Connection<P::Fd>, registry: u32) -> Client<P> {
+        Client {
             conn,
             platform,
             registry,
@@ -257,9 +281,8 @@ impl<P: Platform> Client<P> {
             lock: Lock::default(),
             exporter: None,
             fences: (0, 0),
-        };
-        client.sync(0)?;
-        Ok(client)
+            offline: None,
+        }
     }
 
     /// Los globales estan enlazados y ya se pueden crear ventanas.

@@ -12,6 +12,21 @@ mod linux;
 mod panel;
 mod types;
 
+#[cfg(target_os = "linux")]
+static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sin pantalla: se llama antes de crear nada. Las ventanas quedan en memoria, sin compositor, y lo del
+/// escritorio (bus de sesion, portales, sonido) contesta que no hay sin buscarlo.
+#[cfg(target_os = "linux")]
+pub fn set_headless(headless: bool) {
+    HEADLESS.store(headless, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(target_os = "linux")]
+pub fn headless() -> bool {
+    HEADLESS.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub use data::*;
 #[cfg(target_os = "linux")]
 pub use kernel::{Kernel, Memory, Received};

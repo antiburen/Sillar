@@ -135,6 +135,8 @@ pub(crate) struct Timer {
 pub(crate) struct Shared {
     pub(crate) kernel: &'static dyn Kernel,
     pub(crate) socket: UnixStream,
+    /// Sin compositor, el otro extremo de `socket`: nadie escribe en el, y abierto no llega nunca nada.
+    _unheard: Option<UnixStream>,
     pub(crate) client: RefCell<wl::Client<System>>,
     pub(crate) keyboard: RefCell<Keyboard>,
     /// Aun no se han buscado las tablas de Compose.
@@ -161,13 +163,28 @@ pub(crate) struct Shared {
 
 impl Shared {
     pub(crate) fn connect(kernel: &'static dyn Kernel, socket: UnixStream) -> io::Result<Shared> {
+        let shared = Shared::over(kernel, socket, wl::Client::new(System(kernel))?, None)?;
+        let deadline = Instant::now() + PATIENCE;
+        while !shared.client.borrow().ready() {
+            shared.wait_for(deadline)?;
+        }
+        Ok(shared)
+    }
+
+    pub(crate) fn headless(kernel: &'static dyn Kernel) -> io::Result<Shared> {
+        let (socket, unheard) = UnixStream::pair()?;
+        Shared::over(kernel, socket, wl::Client::headless(System(kernel)), Some(unheard))
+    }
+
+    fn over(kernel: &'static dyn Kernel, socket: UnixStream, client: wl::Client<System>, unheard: Option<UnixStream>) -> io::Result<Shared> {
         let (woken, write) = UnixStream::pair()?;
         woken.set_nonblocking(true)?;
         write.set_nonblocking(true)?;
-        let shared = Shared {
+        Ok(Shared {
             kernel,
             socket,
-            client: RefCell::new(wl::Client::new(System(kernel))?),
+            _unheard: unheard,
+            client: RefCell::new(client),
             keyboard: RefCell::new(Keyboard::new()),
             compose_wanted: Cell::new(true),
             queue: RefCell::default(),
@@ -183,12 +200,7 @@ impl Shared {
             listening: RefCell::default(),
             activation: RefCell::default(),
             media: RefCell::default(),
-        };
-        let deadline = Instant::now() + PATIENCE;
-        while !shared.client.borrow().ready() {
-            shared.wait_for(deadline)?;
-        }
-        Ok(shared)
+        })
     }
 
     /// Manda lo que quepa sin esperar.

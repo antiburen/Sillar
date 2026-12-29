@@ -34,6 +34,9 @@ pub fn connect(patience: Duration) -> io::Result<UnixStream> {
     let variable = |name| std::env::var_os(name).map(OsString::into_vec);
     let (bus, dir) = (variable("DBUS_SESSION_BUS_ADDRESS"), variable("XDG_RUNTIME_DIR"));
     let missing = |why: String| io::Error::new(io::ErrorKind::Unsupported, format!("sin bus de sesion: {why}"));
+    if crate::window::headless() {
+        return Err(missing("no se usa sin pantalla".into()));
+    }
     let mut failed = missing("no se sabe donde esta".into());
     for address in sillar_dbus::session_addresses(bus.as_deref(), dir.as_deref()) {
         let socket = match address {

@@ -128,6 +128,13 @@ pub(crate) struct Data<Pipe> {
     changes: u32,
 }
 
+impl<Pipe> Data<Pipe> {
+    /// Las dos selecciones, sin compositor: se piden como siempre y la conexion muda las calla.
+    pub(crate) fn offline_selections(&mut self) {
+        self.sides.iter_mut().for_each(|s| (s.manager, s.device) = (Some(0), Some(0)));
+    }
+}
+
 impl<Pipe> Default for Data<Pipe> {
     fn default() -> Self {
         Data { sides: Default::default(), offers: HashMap::new(), drag: None, incoming: Vec::new(), outgoing: Vec::new(), next: 1, changes: 1 }
@@ -221,6 +228,10 @@ impl<P: Platform> Client<P> {
     /// El compositor solo cuenta y deja cambiar la seleccion a quien tiene el teclado, con la serie de un
     /// suceso suyo.
     fn focused_serial(&self) -> Result<u32, Error> {
+        // Sin compositor el portapapeles es solo nuestro: no hace falta ni el foco.
+        if self.offline.is_some() {
+            return Ok(0);
+        }
         match self.input.focused() {
             Some(serial) => Ok(serial),
             None => Err(unavailable(io::ErrorKind::WouldBlock, "sin el foco del teclado no se puede usar el portapapeles")),
@@ -378,11 +389,12 @@ impl<P: Platform> Client<P> {
     /// Cuando hay que volver a llamar a [`Self::pump`] aunque ninguna tuberia se mueva.
     pub fn transfer_deadline(&self) -> Option<Instant> {
         let reading = self.data.incoming.iter().filter(|i| i.pipe.is_some()).map(|i| i.deadline);
-        reading.chain(self.data.outgoing.iter().filter_map(|o| o.deadline)).min()
+        reading.chain(self.data.outgoing.iter().filter_map(|o| o.deadline)).chain(self.offline_frame_due()).min()
     }
 
     /// Lee y escribe lo que las tuberias admitan sin esperar y abandona las que hayan pasado su plazo.
     pub fn pump(&mut self, now: Instant) -> Result<(), Error> {
+        self.offline_frames(now);
         let mut chunk = vec![0; if self.data.incoming.is_empty() { 0 } else { CHUNK }];
         for incoming in &mut self.data.incoming {
             let Some(pipe) = &mut incoming.pipe else { continue };

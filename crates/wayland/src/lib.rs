@@ -13,6 +13,7 @@ mod export;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
 pub mod formats;
+mod headless;
 mod input;
 mod lock;
 mod popup;

@@ -133,6 +133,24 @@ pub(crate) struct Pending {
     suspended: bool,
 }
 
+impl Pending {
+    /// Sin tamano: lo elige la ventana.
+    pub(crate) fn new(state: State) -> Pending {
+        Pending { size: (0, 0), state, resizing: false, activated: true, suspended: false }
+    }
+}
+
+impl<Pool> Window<Pool> {
+    /// Sin compositor: lo pendiente ya esta a la vista. `true` si antes no habia nada.
+    pub(crate) fn shown(&mut self) -> bool {
+        self.damage.0.clear();
+        self.ack = None;
+        self.committed = self.canvas_size;
+        self.frame.get_or_insert(0);
+        !std::mem::replace(&mut self.has_content, true)
+    }
+}
+
 /// Una confirmacion que se le debe al compositor.
 #[derive(Clone, Copy)]
 struct Ack {
@@ -357,6 +375,9 @@ impl<P: Platform> Client<P> {
         self.announce(id)?;
         // Sin bufer: pide el primer `configure`.
         self.conn.request(surface, proto::surface::COMMIT, &[])?;
+        if self.offline.is_some() {
+            self.offline_configure(id, State::Normal)?;
+        }
         Ok(id)
     }
 
@@ -502,12 +523,18 @@ impl<P: Platform> Client<P> {
     }
 
     pub fn set_maximized(&mut self, id: u32, on: bool) -> Result<(), Error> {
+        if self.offline.is_some() {
+            return self.offline_configure(id, if on { State::Maximized } else { State::Normal });
+        }
         let opcode = if on { proto::toplevel::SET_MAXIMIZED } else { proto::toplevel::UNSET_MAXIMIZED };
         self.ask(id, opcode, &[])
     }
 
     /// El compositor lo confirma (o no) con su siguiente `configure`.
     pub fn set_fullscreen(&mut self, id: u32, on: bool) -> Result<(), Error> {
+        if self.offline.is_some() {
+            return self.offline_configure(id, if on { State::Fullscreen } else { State::Normal });
+        }
         // Sin monitor: en el que este.
         match on {
             true => self.ask(id, proto::toplevel::SET_FULLSCREEN, &[Arg::Uint(0)]),
@@ -561,7 +588,11 @@ impl<P: Platform> Client<P> {
                 return self.present(id);
             }
             self.announce(id)?;
-            return self.conn.request(surface, proto::surface::COMMIT, &[]);
+            self.conn.request(surface, proto::surface::COMMIT, &[])?;
+            if self.offline.is_some() {
+                self.offline_configure(id, self.windows.get(&id).map_or(State::Normal, |w| w.state))?;
+            }
+            return Ok(());
         }
         // Sus emergentes no pueden seguir sin ella, ni el puntero encerrado.
         for popup in self.popups_of(id) {
@@ -578,6 +609,9 @@ impl<P: Platform> Client<P> {
             }
             self.conn.request(surface, proto::surface::ATTACH, &[Arg::Uint(0), Arg::Int(0), Arg::Int(0)])?;
             self.conn.request(surface, proto::surface::COMMIT, &[])?;
+        }
+        if self.offline.is_some() {
+            self.offline_unfocus(id);
         }
         Ok(())
     }
@@ -692,6 +726,9 @@ impl<P: Platform> Client<P> {
         let Some(w) = self.windows.get_mut(&id) else { return Ok(()) };
         if !w.configured || w.hidden || w.canvas_size == (0, 0) || w.damage.0.is_empty() {
             return Ok(());
+        }
+        if self.offline.is_some() {
+            return self.offline_present(id);
         }
         let size = w.canvas_size;
         // Lo que ocupa en la superficie: el tamano de la ventana o, con otro pintado, su equivalente.

@@ -40,6 +40,12 @@ AppArmor: usan el compositor de mentira servido por un socket (`sillar-composito
 pueden aislar. Las demás que abren ventana corren sin escritorio con `cargo x compositor -- cargo x probar completo`
 (con `--jaula <carpeta>` donde haga falta el perfil); lo que allí no se puede se dice en `pruebas/linux.txt`.
 
+Sin pantalla (`window::set_headless(true)` antes de crear nada) no hace falta Wayland ni D-Bus: las ventanas
+quedan en memoria (escala 1, monitor de 1920x1080, 60 fotogramas por segundo), el portapapeles tambien, y los
+portales, MPRIS y el sonido contestan que no hay. No hay entrada ni minimizado; maximizar y pantalla completa no
+cambian el tamano, y al cerrar la ventana con el foco no lo recibe otra. En Windows aun no hace nada. Las pruebas
+arrancan asi el navegador con `SILLAR_SIN_PANTALLA` (`cargo test -p sillar --test linux_headless`).
+
 Un segundo arranque con el mismo perfil le pasa la dirección al que está abierto por un socket de `XDG_RUNTIME_DIR`
 (solo del usuario; los dos extremos comprueban el usuario del otro) con su testigo de `xdg-activation-v1`, y ese trae
 la ventana al frente si el compositor lo admite. `navigator.mediaDevices`, la geolocalización, los mandos y las voces

@@ -108,6 +108,9 @@ impl EventLoopProxy {
 impl EventLoop {
     /// El bucle sobre el compositor de la sesion. Quien lo usa lo pide por `sillar_sys::window`.
     pub fn start(kernel: &'static dyn Kernel) -> io::Result<EventLoop> {
+        if super::headless() {
+            return EventLoop::install(|| Shared::headless(kernel));
+        }
         let el = EventLoop::over(kernel, events::connect)?;
         let wake = Arc::clone(&el.shared.wake);
         // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
@@ -117,10 +120,14 @@ impl EventLoop {
     }
 
     fn over(kernel: &'static dyn Kernel, socket: impl FnOnce() -> io::Result<UnixStream>) -> io::Result<EventLoop> {
+        EventLoop::install(|| socket().and_then(|s| Shared::connect(kernel, s)))
+    }
+
+    fn install(connect: impl FnOnce() -> io::Result<Shared>) -> io::Result<EventLoop> {
         if LOOP_ON_THREAD.with(|c| c.replace(true)) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ya hay un bucle en este hilo"));
         }
-        let shared = socket().and_then(|s| Shared::connect(kernel, s));
+        let shared = connect();
         if shared.is_err() {
             LOOP_ON_THREAD.with(|c| c.set(false));
         }
