@@ -3,6 +3,7 @@
 //! Lo que un modulo tiene de cada sistema esta en `modulo/windows.rs` y `modulo/linux.rs`. `sandbox`
 //! es en Linux otro archivo, `sandbox_linux.rs`, sobre `sillar-sys-jail`.
 pub mod alloc;
+pub mod console;
 pub mod crypto;
 #[cfg(target_os = "linux")]
 mod display;

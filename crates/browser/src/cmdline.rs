@@ -69,9 +69,16 @@ pub struct Options {
     pub document_pip: bool,
     /// El ensayo de una version nueva: la ventana no se ve.
     pub hidden: bool,
+    /// Sin ventana (`--headless`, `mcp`).
+    pub headless: bool,
 }
 
 impl Options {
+    /// No hay nadie delante: ni dialogos ni nada del equipo.
+    pub fn unattended(&self) -> bool {
+        self.headless || self.test_script.is_some()
+    }
+
     /// Client Hints que se anuncian: las pedidas, ninguna con `--client-hints=no` o las del agente.
     pub fn effective_client_hints(&self) -> Option<crate::identity::ClientHints> {
         if self.no_client_hints { None } else { self.client_hints.or_else(|| crate::identity::default_client_hints(self.user_agent)) }

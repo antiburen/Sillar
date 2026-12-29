@@ -222,6 +222,7 @@ Processes:: fn tab_document_key(&self, tab: u64, head: &sillar_net::ResponseHead
 Processes:: fn tab_into(&mut self, page: PageId, forward: bool)
 Processes:: fn tab_navigation_dropped(&mut self, tab: u64, refused: bool)
 Processes:: fn tab_page(&mut self, tab: u64, page: PageId)
+Processes:: fn take_console(&mut self, page: PageId) -> Vec<String>
 Processes:: fn take_site_data_clears(&mut self) -> Vec<(bool, DataClear)>
 Processes:: fn test_eval(&mut self, page: PageId, code: &str)
 Processes:: fn thaw(&mut self, page: PageId)

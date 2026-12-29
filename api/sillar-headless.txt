@@ -1,0 +1,36 @@
+# Interfaz publica de sillar-headless (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Launch.lang: Option<sillar_strings::Lang>
+Launch.profile_dir: PathBuf
+Launch.session: Session
+Launch.size: (u32, u32)
+Session:: fn start(&mut self, wake: Arc<dyn Fn() + Send + Sync>)
+Session:: fn tick(&mut self, shell: &mut dyn Shell) -> bool
+const MAX_TABS: usize
+fn main(args: &[String], version: &str, run: impl FnOnce(Launch) -> i32) -> Option<i32>
+impl Session
+session: Command::Back
+session: Command::CloseTab(usize)
+session: Command::Forward
+session: Command::NewTab
+session: Command::SelectTab(usize)
+session: Shell: fn command(&mut self, command: Command)
+session: Shell: fn input(&mut self, event: WindowEvent)
+session: Shell: fn navigate(&mut self, url: Url)
+session: Shell: fn procs(&mut self) -> &mut Processes
+session: Shell: fn quit(&mut self)
+session: Shell: fn settle(&mut self) -> Vec<String>
+session: Shell: fn tabs(&mut self) -> Vec<TabState>
+session: TabState.active: bool
+session: TabState.can_back: bool
+session: TabState.can_forward: bool
+session: TabState.error: Option<String>
+session: TabState.loading: bool
+session: TabState.page: Option<PageId>
+session: TabState.title: String
+session: TabState.url: String
+session: enum Command
+session: struct Session
+session: struct TabState
+session: trait Shell
+struct Launch
+use session::{Command, Session, Shell, TabState}

@@ -20,14 +20,17 @@ dependencies = [
  "sillar-engine",
  "sillar-gfx",
  "sillar-gpuproc",
+ "sillar-headless",
  "sillar-host",
  "sillar-idb",
  "sillar-image",
  "sillar-instance",
+ "sillar-mcp",
  "sillar-media",
  "sillar-mediahost",
  "sillar-mediaproc",
  "sillar-net",
+ "sillar-omnibox",
  "sillar-profile",
  "sillar-protocol",
  "sillar-question-guard",
@@ -492,6 +495,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-headless"
+version = "0.1.0"
+dependencies = [
+ "sillar-host",
+ "sillar-image",
+ "sillar-mcp",
+ "sillar-net",
+ "sillar-protocol",
+ "sillar-strings",
+ "sillar-sys",
+ "sillar-url",
+]
+
+[[package]]
 name = "sillar-host"
 version = "0.1.0"
 dependencies = [
@@ -645,6 +662,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-mcp"
+version = "0.1.0"
+dependencies = [
+ "sillar-codec",
+]
+
+[[package]]
 name = "sillar-media"
 version = "0.1.0"
 
@@ -699,6 +723,18 @@ version = "0.1.0"
 dependencies = [
  "sillar-net",
  "sillar-protocol",
+ "sillar-url",
+]
+
+[[package]]
+name = "sillar-omnibox"
+version = "0.1.0"
+dependencies = [
+ "sillar-chrome-paint",
+ "sillar-host",
+ "sillar-net",
+ "sillar-profile",
+ "sillar-strings",
  "sillar-url",
 ]
 

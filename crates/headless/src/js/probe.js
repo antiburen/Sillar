@@ -1,0 +1,1 @@
+(function(){var w=window;if(!w.__sillarQ){w.__sillarQ={m:0};try{new MutationObserver(function(){w.__sillarQ.m++}).observe(document,{subtree:true,childList:true,attributes:true,characterData:true})}catch(e){}}return document.readyState+'|'+w.__sillarQ.m+'|'+performance.getEntriesByType('resource').length})()

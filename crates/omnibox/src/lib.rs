@@ -1,10 +1,12 @@
 //! Omnibox: sugerencias locales (historial y marcadores), autocompletado en linea y
 //! presentacion de la URL. Nada de lo escrito sale de la maquina hasta pulsar Intro.
 
-use crate::app::nav::{Input, classify};
-use crate::profile::Profile;
-use crate::strings as s;
-use crate::ui::edit::TextEdit;
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
+use sillar_chrome_paint::edit::TextEdit;
+use sillar_profile::profile::{self, Profile};
+use sillar_strings as s;
 use sillar_url::Url;
 
 /// Sugerencias maximas.
@@ -146,7 +148,7 @@ pub fn suggest(text: &str, profile: &Profile, incognito: bool) -> Vec<Suggestion
     let lower = t.to_lowercase();
     let terms: Vec<&str> = lower.split_whitespace().collect();
     let mut cands: Vec<(i64, Suggestion)> = Vec::new();
-    let now = crate::profile::now();
+    let now = profile::now();
     let matches = |url: &str, title: &str| {
         let u = url.to_lowercase();
         let ti = title.to_lowercase();
@@ -222,6 +224,55 @@ pub fn inline_completion(typed: &str, sug: &Suggestion) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Lo escrito en el omnibox: URL o busqueda.
+pub enum Input {
+    Url(Url),
+    Search(String),
+}
+
+const KNOWN_SCHEMES: &[&str] = &["http", "https", "file", "data", "sillar"];
+
+/// La URL que `t` escribe con su esquema, sin adivinar nada.
+pub fn explicit_url(t: &str) -> Option<Url> {
+    Url::parse(t).ok().filter(|u| {
+        (KNOWN_SCHEMES.contains(&u.scheme()) || sillar_host::Inherited::is_blank(u)) && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))
+    })
+}
+
+/// Clasifica lo escrito como URL o busqueda (sin salir de la maquina).
+pub fn classify(text: &str) -> Option<Input> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(q) = t.strip_prefix('?') {
+        return Some(Input::Search(q.trim().to_string()));
+    }
+    // Una ruta de Windows es la de su archivo: ni se busca ni se pide por HTTP.
+    if let Some(u) = sillar_net::path_url(t) {
+        return Url::parse(&u).ok().map(Input::Url);
+    }
+    if let Some(u) = explicit_url(t) {
+        return Some(Input::Url(u));
+    }
+    if t.chars().any(char::is_whitespace) {
+        return Some(Input::Search(t.to_string()));
+    }
+    // Parece un servidor: dominio con punto, localhost, IP o con puerto.
+    let host_part = t.split(['/', '?', '#']).next().unwrap_or("");
+    let host_only = host_part.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty()).map_or(host_part, |(h, _)| h);
+    let looks_host = host_only.eq_ignore_ascii_case("localhost")
+        || host_only.starts_with('[')
+        || host_only.parse::<std::net::Ipv4Addr>().is_ok()
+        || (host_only.contains('.')
+            && !host_only.ends_with('.')
+            && host_only.rsplit('.').next().is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_alphabetic() || c == '-')));
+    if looks_host && let Ok(u) = Url::parse(&format!("http://{t}")) {
+        return Some(Input::Url(u));
+    }
+    Some(Input::Search(t.to_string()))
 }
 
 #[cfg(test)]

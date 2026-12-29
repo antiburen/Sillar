@@ -262,6 +262,8 @@ alloc: fn reset_peak()
 alloc: fn thread_bytes() -> isize
 alloc: struct Counting
 alloc: struct ThreadCounting
+console: fn attach_parent()
+console: fn take_stdout() -> io::Result<File>
 crypto: Curve::P256
 crypto: Curve::P384
 crypto: Curve::P521
@@ -557,6 +559,7 @@ memory: fn wipe(buf: &mut [u8])
 memory: fn wipe_words<T: Copy + Default>(buf: &mut [T])
 memory: struct Region
 mod alloc
+mod console
 mod crypto
 mod crypto::keys
 mod install
@@ -810,6 +813,8 @@ wait: const SOON: Duration
 wait: fn channel<T>() -> (Sender<T>, Receiver<T>)
 wait: struct Receiver<T>
 wait: struct Sender<T>
+window: fn headless() -> bool
+window: fn set_headless(on: bool)
 window: use data::{PanelButton, PanelState}
 window: use types::*
 window: use windows::*

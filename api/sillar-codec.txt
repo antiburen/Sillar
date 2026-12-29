@@ -27,6 +27,11 @@ Format::HttpDeflate
 Format::HttpGzip
 Format::Zlib
 Format::Zstd
+Json:: fn arr(&self) -> &[Json]
+Json:: fn bool(&self) -> Option<bool>
+Json:: fn cad(&self) -> Option<&str>
+Json:: fn get(&self, k: &str) -> Option<&Json>
+Json:: fn num(&self) -> Option<f64>
 base64: fn decode_forgiving(s: &[u8]) -> Option<Vec<u8>>
 base64: fn decode_strict(s: &[u8]) -> Option<Vec<u8>>
 base64: fn decode_url(s: &[u8]) -> Option<Vec<u8>>
@@ -59,10 +64,21 @@ impl Crc32
 impl Decoder
 impl Default for Adler32
 impl Default for Crc32
+impl Json
 impl std::error::Error for Error
 impl std::fmt::Display for Error
+json: Json::Arr(Vec<Json>)
+json: Json::Bool(bool)
+json: Json::Cad(String)
+json: Json::Nulo
+json: Json::Num(f64)
+json: Json::Obj(Vec<(String, Json)>)
+json: enum Json
+json: fn cadena(s: &str) -> String
+json: fn leer(s: &str) -> Option<Json>
 mod base64
 mod checksum
 mod deflate
+mod json
 use checksum::{Adler32, Crc32, adler32, crc32}
 use container::{Decoder, Status}

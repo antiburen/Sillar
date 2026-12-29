@@ -1,0 +1,20 @@
+[package]
+name = "sillar-headless"
+description = "Sillar sin ventana: linea de ordenes, perfil temporal, servidor MCP y lo que se hace con una pagina"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-host.workspace = true
+sillar-image.workspace = true
+sillar-mcp.workspace = true
+sillar-net.workspace = true
+sillar-protocol.workspace = true
+sillar-strings.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
+
+[lints]
+workspace = true

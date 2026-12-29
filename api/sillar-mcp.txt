@@ -1,0 +1,43 @@
+# Interfaz publica de sillar-mcp (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Driver: fn call(&mut self, tool: Tool) -> Result<Reply, String>
+Reply::Png { png: Vec<u8>, note: String }
+Reply::Text(String)
+const MAX_LINE: usize
+const MAX_PNG: usize
+const MAX_TEXT: usize
+enum Reply
+fn cut(t: &str, max: usize) -> std::borrow::Cow<'_, str>
+fn serve(mut input: impl BufRead, mut output: impl Write, version: &str, driver: &mut dyn Driver) -> io::Result<()>
+tools: MouseButton::Left
+tools: MouseButton::Middle
+tools: MouseButton::Right
+tools: ScrollDirection::Down
+tools: ScrollDirection::Left
+tools: ScrollDirection::Right
+tools: ScrollDirection::Up
+tools: TabAction::Close(Option<usize>)
+tools: TabAction::List
+tools: TabAction::New(Option<String>)
+tools: TabAction::Select(usize)
+tools: Tool::Back
+tools: Tool::Click { element: u32, button: MouseButton, double: bool }
+tools: Tool::Console
+tools: Tool::Evaluate { expression: String }
+tools: Tool::Forward
+tools: Tool::Navigate { url: String }
+tools: Tool::PressKey { key: String }
+tools: Tool::ReadPage
+tools: Tool::Screenshot
+tools: Tool::Scroll { element: Option<u32>, direction: ScrollDirection, pixels: Option<u32> }
+tools: Tool::SelectOption { element: u32, values: Vec<String> }
+tools: Tool::Snapshot
+tools: Tool::Tabs(TabAction)
+tools: Tool::Type { element: u32, text: String, submit: bool, append: bool }
+tools: Tool::WaitFor { text: Option<String>, gone: Option<String>, seconds: Option<f64>, timeout: f64 }
+tools: enum MouseButton
+tools: enum ScrollDirection
+tools: enum TabAction
+tools: enum Tool
+trait Driver
+use sillar_codec::json
+use tools::{MouseButton, ScrollDirection, TabAction, Tool}

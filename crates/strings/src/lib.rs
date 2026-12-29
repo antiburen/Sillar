@@ -1205,6 +1205,56 @@ pub fn omnibox_placeholder(engine: &str) -> String {
     tr(format!("Busca con {engine} o escribe una URL"), format!("Search {engine} or type a URL"))
 }
 
+/// La ayuda de `--help`.
+pub fn cli_help() -> String {
+    tr(
+        "Sillar
+
+Uso:
+  sillar [URL...]                  abre el navegador
+  sillar --headless [opciones] URL carga la pagina sin ventana y sale
+  sillar mcp [opciones]            servidor MCP por la entrada y la salida estandar
+
+Con --headless:
+  --screenshot[=archivo.png]       captura de la vista
+  --print-to-pdf[=archivo.pdf]     la pagina en PDF
+  --dump-dom                       el DOM en HTML por la salida
+  --dump-text                      el texto de la pagina por la salida
+
+Con --headless y mcp:
+  --window-size=ancho,alto         tamano de la vista (1280,720)
+  --timeout=ms                     espera maxima de una carga (30000)
+  --lang=es|en                     idioma del navegador
+  --allow-files                    (mcp) deja abrir direcciones file:
+
+  --version                        la version
+  --help                           esta ayuda"
+            .to_string(),
+        "Sillar
+
+Usage:
+  sillar [URL...]                  open the browser
+  sillar --headless [options] URL  load the page without a window and exit
+  sillar mcp [options]             MCP server on standard input and output
+
+With --headless:
+  --screenshot[=file.png]          capture the viewport
+  --print-to-pdf[=file.pdf]        the page as PDF
+  --dump-dom                       the DOM as HTML on standard output
+  --dump-text                      the text of the page on standard output
+
+With --headless and mcp:
+  --window-size=width,height       viewport size (1280,720)
+  --timeout=ms                     longest wait for a load (30000)
+  --lang=en|es                     browser language
+  --allow-files                    (mcp) allow file: addresses
+
+  --version                        print the version
+  --help                           this help"
+            .to_string(),
+    )
+}
+
 pub fn search_with(engine: &str) -> String {
     tr(format!("Buscar con {engine}"), format!("Search with {engine}"))
 }

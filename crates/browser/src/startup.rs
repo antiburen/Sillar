@@ -60,6 +60,10 @@ pub(crate) fn set_languages(opt: Option<sillar_strings::Lang>, permissions: &[(S
 /// Un navegador por perfil. Con `Ok` se sigue (con el guardia, escuchando con ese nombre); `Err` es el codigo
 /// con el que salir.
 pub(crate) fn claim_profile(opts: &Options, profile_dir: Option<&Path>) -> Result<Option<(SingleInstance, String)>, i32> {
+    // Sin ventana, ni se habla con uno abierto ni se atiende a los siguientes.
+    if opts.headless {
+        return Ok(None);
+    }
     // Las pruebas por guion nunca hablan con uno ya abierto.
     let request = Launch { incognito: opts.incognito, urls: opts.urls.clone() };
     let forward = opts.test_script.is_none() || opts.handoff_in_test;
@@ -140,19 +144,19 @@ pub(crate) fn host_config(opts: &Options, profile: &Profile, ui_lang: sillar_str
         log_console: opts.log_console,
         // En modo de prueba nunca suena nada: el audio va a un sumidero que solo lo mide.
         media: crate::host::media::MediaConfig {
-            null_audio: opts.test_script.is_some(),
+            null_audio: opts.unattended(),
             launch_args: opts.child_launch.as_ref().map(|l| l.media.clone()),
             extensions: crate::host::scripts::webm_allowed(&profile.settings.permissions),
             ..Default::default()
         },
         launch_args: opts.child_launch.as_ref().map_or_else(|| HostConfig::default().launch_args, |l| l.renderer.clone()),
-        passkeys: passkeys::provider(opts.test_script.is_some()),
+        passkeys: passkeys::provider(opts.unattended()),
         service_workers: (opts.service_workers && opts.test_script.is_some()).then(Default::default),
         document_pip: opts.document_pip && opts.test_script.is_some(),
         // En las pruebas el proceso de captura entra por la misma puerta que el de medios.
-        capture: crate::capture::config(opts.test_script.is_some(), profile.dir.as_deref(), opts.child_launch.as_ref().map(|l| l.media.clone())),
-        devices: crate::devices::providers(opts.test_script.is_some()),
-        drag: crate::devices::drag(opts.test_script.is_some()),
+        capture: crate::capture::config(opts.unattended(), profile.dir.as_deref(), opts.child_launch.as_ref().map(|l| l.media.clone())),
+        devices: crate::devices::providers(opts.unattended()),
+        drag: crate::devices::drag(opts.unattended()),
         // El formulario local de las pruebas va por http://127.0.0.1.
         autofill_loopback_http: opts.test_script.is_some(),
         gpu: gpu_config(opts, profile),

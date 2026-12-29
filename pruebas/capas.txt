@@ -234,7 +234,13 @@ crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url si
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater sillar-upgrade dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost sillar-question-guard dev:sillar-compositor
+# Las herramientas de MCP y su protocolo, sin ventanas ni paginas.
+crate sillar-mcp        1  sillar-codec
+# Que es lo escrito en la barra de direcciones y que se sugiere, fuera del navegador: esta en su tope.
+crate sillar-omnibox    10 sillar-chrome-paint sillar-host sillar-net sillar-profile sillar-strings sillar-url
+# Sin ventana: linea de ordenes, perfil temporal y lo que se hace con una pagina.
+crate sillar-headless   10 sillar-host sillar-image sillar-mcp sillar-net sillar-protocol sillar-strings sillar-sys sillar-url
+crate sillar         11  sillar-headless sillar-omnibox sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater sillar-upgrade dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost dev:sillar-mcp sillar-question-guard dev:sillar-compositor
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

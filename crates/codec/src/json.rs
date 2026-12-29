@@ -1,4 +1,4 @@
-//! JSON minimo propio: lo justo para los mensajes de cargo y el historial de pruebas.
+//! JSON minimo propio: lo justo para los mensajes de cargo, el historial de pruebas y el servidor MCP.
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {

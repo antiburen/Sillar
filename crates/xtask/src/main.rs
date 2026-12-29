@@ -30,7 +30,7 @@ mod ensayo;
 mod grafo;
 mod guiones;
 mod historial;
-mod json;
+use sillar_codec::json;
 mod minimos;
 mod omitidas;
 mod presupuestos;
