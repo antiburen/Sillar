@@ -144,6 +144,9 @@ pub mod limits {
     pub const MAX_FIND_TEXT: usize = 1024;
     /// Codigo de una orden `js` del modo de prueba.
     pub const MAX_TEST_CODE: usize = 64 << 10;
+    /// Con este codigo (un comentario) no se evalua nada: contesta en cuantos milisegundos tienen
+    /// trabajo los scripts del documento, o `none`.
+    pub const NEXT_TASK: &str = "//next-task";
     /// Texto de una entrada. Una composicion de Windows llega a 8192 unidades UTF-16 (dictado), que
     /// son hasta 24576 bytes.
     pub const MAX_INPUT_TEXT: usize = 32 << 10;

@@ -17,7 +17,8 @@ Uso y limites, para quien lo usa: `docs/HEADLESS.md`.
 - La entrada va por la ventana, como la del usuario; las combinaciones que la interfaz usaria para si van solo a la
   pagina.
 - Carga acabada: `load`, sin peticiones de la pagina (`fetch_threads`) y sin cambios en el DOM 150 ms (120 ms tras
-  pulsar o teclear), o 3 s despues de cargar. Una pagina sin scripts ni marcos acaba al cargar.
+  pulsar o teclear), o 3 s despues de cargar. Una pagina sin scripts ni marcos acaba al cargar, y una con
+  scripts, sin marcos, en 10 ms si el motor dice que no les queda nada que hacer en medio segundo (`NEXT_TASK`).
 
 ## No soportado
 - WebGL (sin proceso de GPU), marcos de otro origen en `snapshot`/`read_page`/`evaluate`, documentos sin scripts

@@ -5,7 +5,7 @@
 # SILLAR_HTML5LIB_DIR, WEBGL_CTS_DIR, SILLAR_WASM_SPEC_DIR, SILLAR_PDFJS_DIR (ver crates/xtask/README.md).
 
 # test262 (`cargo run -p sillar-js --example test262`): `language`, `built-ins` y `annexB` aplicables; `intl402` aparte.
-test262 aplicables 47749
+test262 aplicables 47818
 test262 intl402 2758
 
 # web-platform-tests en el arnes de sillar-webapi (subpruebas superadas por carpeta).
@@ -128,4 +128,4 @@ pdfjs contrasena_correcta 5
 # Pintura (F2): documentos cuyas 3 primeras paginas se pintan sin error a media escala, y los que
 # dejan tinta (sin fuentes compuestas ni JPX/JBIG2/CCITT hasta F4 y v2, muchos quedan en blanco).
 pdfjs pintados 1114
-pdfjs con_tinta 874
+pdfjs con_tinta 1009

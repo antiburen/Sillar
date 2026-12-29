@@ -21,6 +21,10 @@ const EVAL_PATIENCE: Duration = Duration::from_secs(20);
 /// con menos. La que no tiene nada que la cambie acaba al cargar.
 const QUIET: Duration = Duration::from_millis(150);
 const ACTION_QUIET: Duration = Duration::from_millis(120);
+/// Basta con esto si ademas los scripts no tienen nada que hacer en [`AHEAD`]: es lo que puede tardar
+/// en contestar el navegador (IndexedDB, Cache).
+const CALM: Duration = Duration::from_millis(10);
+const AHEAD: u64 = 500;
 /// Una pagina que nunca se queda quieta se da por acabada esto despues de cargar.
 const SETTLE_CAP: Duration = Duration::from_secs(3);
 /// Lo mismo tras pulsar o teclear.
@@ -124,7 +128,7 @@ impl Browser {
             if start.elapsed() > patience {
                 return Err("the page is not responding".into());
             }
-            pause(2);
+            pause(1);
         }
     }
 
@@ -181,7 +185,8 @@ impl Browser {
                     return Ok(());
                 }
                 if still {
-                    if quiet.get_or_insert_with(Instant::now).elapsed() >= quiet_for {
+                    let calm = quiet.get_or_insert_with(Instant::now).elapsed();
+                    if calm >= quiet_for || calm >= CALM && last.ends_with("|1") && self.nothing_ahead() {
                         return Ok(());
                     }
                 } else {
@@ -199,6 +204,12 @@ impl Browser {
             }
             pause(5);
         }
+    }
+
+    /// Los scripts de la pagina no tienen nada que hacer pronto.
+    fn nothing_ahead(&mut self) -> bool {
+        let next = self.run(sillar_protocol::limits::NEXT_TASK.to_string(), Duration::from_secs(3));
+        next.is_ok_and(|n| n.is_ok_and(|n| n == "none" || n.parse::<u64>().is_ok_and(|ms| ms > AHEAD)))
     }
 
     /// La direccion que se pide, comprobada. Nunca se busca lo que no lo parezca.
@@ -416,7 +427,7 @@ impl Browser {
             match v.split_at_checked(1) {
                 Some(("=", value)) => return Ok(value.to_string()),
                 Some(("!", error)) => return Err(error.to_string()),
-                Some(("~", _)) if start.elapsed() < EVAL_PATIENCE => pause(30),
+                Some(("~", _)) if start.elapsed() < EVAL_PATIENCE => pause(if start.elapsed().as_millis() < 100 { 2 } else { 30 }),
                 Some(("~", _)) => return Err("the promise did not settle".into()),
                 _ => return Err("the page navigated before the result was read".into()),
             }
@@ -436,7 +447,7 @@ impl Browser {
             })?;
             match frame {
                 Some(f) if f == last => {
-                    if same.elapsed() >= Duration::from_millis(50) {
+                    if same.elapsed() >= Duration::from_millis(34) {
                         break;
                     }
                 }

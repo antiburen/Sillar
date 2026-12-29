@@ -1779,6 +1779,11 @@ impl PageEngine for Engine {
     }
     fn test_eval(&mut self, host: &mut dyn EngineHost, code: &str) {
         use sillar_engine::host::Host as _;
+        if code == sillar_protocol::limits::NEXT_TASK {
+            let due = self.page.timer_due().map(|at| at.saturating_duration_since(std::time::Instant::now()).as_millis().to_string());
+            let text = format!("[js] {}", due.as_deref().unwrap_or("none"));
+            return Bridge(host, &self.services).console(e::ConsoleLevel::Log, &text, "", 0);
+        }
         let (level, text) = match self.page.eval(&mut Bridge(host, &self.services), code) {
             Some(Ok(v)) => (e::ConsoleLevel::Log, format!("[js] {v}")),
             Some(Err(x)) => (e::ConsoleLevel::Error, format!("[js] {x}")),

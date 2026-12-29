@@ -354,7 +354,7 @@ wire_enum! {
         WsPart = 105 { page: PageId, doc: DocumentId, socket: u32, data: Bytes },
         /// Rellena el formulario del campo `field` de `doc` con lo que eligio el usuario.
         AutofillFill = 90 { page: PageId, doc: DocumentId, field: u32, values: Vec<(FieldRole, String)> },
-        /// Bloque 200-299: modo de prueba y diagnostico. Solo en el modo de prueba (`--prueba`):
+        /// Bloque 200-299: modo de prueba y diagnostico. Solo en el modo de prueba (`--prueba`) y sin ventana:
         /// evalua `code` en el documento activo y escribe el resultado o la excepcion en su consola.
         TestEval = 200 { page: PageId, code: String },
         /// El navegador admite `bytes` mas del cuerpo de la subida `request` (ver
