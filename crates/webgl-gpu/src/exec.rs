@@ -14,7 +14,10 @@ use sillar_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, 
 use sillar_webgl::glsl::{hlsl, ir::Kind};
 use std::collections::HashMap;
 
+mod bufs;
 mod v2;
+
+use bufs::{GpuBuf, Kept, Layout};
 
 /// El contexto se perdio: orden hostil o dispositivo perdido. No se ejecuta nada mas.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,14 +37,6 @@ pub struct ReadBack {
 type TexKey = Option<(u64, Option<SamplerKey>, usize)>;
 /// Filtros, envolturas (s, t, r), anisotropia, niveles, comparacion y LOD minimo y maximo.
 type SamplerKey = (u32, u32, [u32; 3], u32, u32, u32, u32, u32);
-
-struct GpuBuf {
-    data: Vec<u8>,
-    vb: Option<d3d::Buffer>,
-    ib: Option<d3d::Buffer>,
-    vb_dirty: bool,
-    ib_dirty: bool,
-}
 
 struct GpuTex {
     tex: d3d::Texture,
@@ -134,6 +129,8 @@ pub struct Executor {
     st: State,
     lost: Option<Lost>,
     bufs: HashMap<u64, GpuBuf>,
+    /// Dibujos hechos (lo que convierte cada uno se guarda al menos hasta que acaba).
+    draws: u64,
     texs: HashMap<u64, GpuTex>,
     progs: HashMap<u64, Option<GpuProg>>,
     default_color: Option<GpuTex>,
@@ -149,11 +146,14 @@ pub struct Executor {
     /// Copia del lienzo por defecto de la ultima presentacion sin lectura ([`Executor::snapshot`]):
     /// la compone el proceso de GPU bajo la pagina.
     shown: Option<d3d::Texture>,
-    dr_cb: d3d::Buffer,
+    /// El rango de profundidad, para los sombreadores.
+    dr_cb: Kept,
+    /// Valores constantes de los atributos sin lista (`vertexAttrib*`).
+    generic: Kept,
     /// Texturas negras opacas para unidades sin textura completa, por tipo (2D, cubo, 3D, matriz).
     blacks: Vec<GpuTex>,
     /// Buffers de constantes de los bloques de uniformes: (etapa, ranura).
-    ubos: HashMap<(usize, u32), d3d::Buffer>,
+    ubos: HashMap<(usize, u32), Kept>,
     blends: HashMap<Vec<BlendDesc>, d3d::BlendState>,
     depths: HashMap<DepthDesc, d3d::DepthState>,
     rasters: HashMap<RasterKey, d3d::RasterState>,
@@ -399,7 +399,8 @@ impl Executor {
 
     /// Sobre un dispositivo ya creado (el de la composicion del proceso de GPU).
     pub fn with_device(dev: Device) -> std::io::Result<Executor> {
-        let dr_cb = dev.buffer(16, BufferKind::Constant)?;
+        let dr_cb = Kept::new(&dev, 16, BufferKind::Constant)?;
+        let generic = Kept::new(&dev, size_of_val(&State::new().generic) as u32, BufferKind::Vertex)?;
         let black = |dev: &Device, kind: usize| -> std::io::Result<GpuTex> {
             let cube = kind == 1;
             let layers = if cube { 6 } else { 1 };
@@ -432,6 +433,7 @@ impl Executor {
             st: State::new(),
             lost: None,
             bufs: HashMap::new(),
+            draws: 0,
             texs: HashMap::new(),
             progs: HashMap::new(),
             default_color: None,
@@ -442,6 +444,7 @@ impl Executor {
             ms_dirty: Default::default(),
             resolves: Default::default(),
             dr_cb,
+            generic,
             blacks,
             ubos: HashMap::new(),
             blends: HashMap::new(),
@@ -539,22 +542,13 @@ impl Executor {
             Cmd::BufferData { target, data, size, .. } => {
                 let b = self.bound_buffer(*target);
                 let Some((serial, _)) = b else { return Ok(()) };
-                let g = self.bufs.entry(serial).or_insert_with(|| GpuBuf { data: Vec::new(), vb: None, ib: None, vb_dirty: true, ib_dirty: true });
-                g.data = data.clone().unwrap_or_else(|| vec![0; *size as usize]);
-                g.vb = None;
-                g.ib = None;
-                g.vb_dirty = true;
-                g.ib_dirty = true;
+                let g = self.bufs.entry(serial).or_default();
+                g.replace(data.clone().unwrap_or_else(|| vec![0; *size as usize]));
             }
             Cmd::BufferSubData { target, offset, data } => {
                 let Some((serial, _)) = self.bound_buffer(*target) else { return Ok(()) };
                 if let Some(g) = self.bufs.get_mut(&serial) {
-                    let end = *offset as usize + data.len();
-                    if end <= g.data.len() {
-                        g.data[*offset as usize..end].copy_from_slice(data);
-                        g.vb_dirty = true;
-                        g.ib_dirty = true;
-                    }
+                    g.write(*offset as usize, data);
                 }
             }
             Cmd::V2(c2) => self.run_v2(c2)?,
@@ -1258,29 +1252,14 @@ impl Executor {
         Ok(r)
     }
 
-    fn gpu_buffer(&mut self, serial: u64, index: bool) -> Result<Option<&d3d::Buffer>, Lost> {
-        let Some(g) = self.bufs.get_mut(&serial) else { return Ok(None) };
-        if g.data.is_empty() {
-            return Ok(None);
-        }
-        let (slot, dirty, kind) = if index { (&mut g.ib, &mut g.ib_dirty, BufferKind::Index) } else { (&mut g.vb, &mut g.vb_dirty, BufferKind::Vertex) };
-        if slot.is_none() {
-            *slot = Some(io(self.dev.buffer(g.data.len() as u32, kind))?);
-            *dirty = true;
-        }
-        if *dirty {
-            let b = slot.as_ref().expect("creado");
-            let mut padded = g.data.clone();
-            padded.resize(b.size() as usize, 0);
-            io(self.dev.write_buffer(b, 0, &padded))?;
-            *dirty = false;
-        }
-        Ok(slot.as_ref())
+    fn gpu_buffer(&mut self, serial: u64, index: bool) -> Result<(), Lost> {
+        self.bufs.get_mut(&serial).map_or(Ok(()), |g| io(g.update(&self.dev, index)))
     }
 
     fn draw(&mut self, mode: u32, info: DrawInfo, elements: Option<(u32, u32)>, first: u32, count: u32) -> Result<(), Lost> {
         let Some((lo, hi)) = info.vertices else { return Ok(()) };
         let _ = lo;
+        self.draws += 1;
         // Sin rasterizar: solo hay algo que hacer si se captura.
         let mut raster = !self.st.caps.rasterizer_discard;
         if !raster && info.tf.is_none() {
@@ -1318,7 +1297,8 @@ impl Executor {
         let mut elems: Vec<(u32, VertexFormat, u32)> = Vec::new();
         enum Src {
             Buf(u64, u32, u32),
-            Temp(Vec<u8>, u32),
+            /// Convertido (ver [`Layout`]), desde ese elemento.
+            Converted(u64, Layout, u32),
             Generic(u32),
         }
         let mut sources: Vec<(u32, Src)> = Vec::new();
@@ -1341,40 +1321,22 @@ impl Executor {
                 }
                 let Some(b) = &at.buffer else { return Ok(()) };
                 let serial = b.borrow().track.serial;
-                if at.integer {
-                    let (f, conv) = v2::int_vertex_format(at.ty, at.size);
-                    if !conv {
-                        elems.push((loc, f, at.divisor));
-                        sources.push((loc, Src::Buf(serial, at.eff_stride(), at.offset)));
-                    } else {
-                        let n = (info.instances.max(1) - 1).checked_div(at.divisor).map_or(hi + 1, |k| k + 1);
-                        let data = self.bufs.get(&serial).map(|g| g.data.as_slice()).unwrap_or(&[]);
-                        let out = v2::widen_ints(data, at.offset as usize, at.eff_stride() as usize, at.ty, at.size as usize, n as usize);
-                        elems.push((loc, f, at.divisor));
-                        sources.push((loc, Src::Temp(out, at.size as u32 * 4)));
+                // Con `true`, hay que convertir lo que se lee.
+                let (f, convert) = if at.integer {
+                    v2::int_vertex_format(at.ty, at.size)
+                } else {
+                    vertex_format(at.ty, at.size, at.normalized).map_or((VertexFormat::F32(at.size), true), |f| (f, false))
+                };
+                elems.push((loc, f, at.divisor));
+                if convert {
+                    let n = (info.instances.max(1) - 1).checked_div(at.divisor).map_or(hi + 1, |k| k + 1);
+                    let (l, first) = Layout::new(at.ty, at.size.into(), at.integer, at.normalized, at.eff_stride(), at.offset);
+                    if let Some(g) = self.bufs.get_mut(&serial) {
+                        io(g.convert(&self.dev, l, first, n, self.draws))?;
                     }
-                    continue;
-                }
-                match vertex_format(at.ty, at.size, at.normalized) {
-                    Some(f) => {
-                        elems.push((loc, f, at.divisor));
-                        sources.push((loc, Src::Buf(serial, at.eff_stride(), at.offset)));
-                    }
-                    None => {
-                        // Conversion a reales del rango que se lee.
-                        let n = (info.instances.max(1) - 1).checked_div(at.divisor).map_or(hi + 1, |k| k + 1);
-                        let data = self.bufs.get(&serial).map(|g| g.data.as_slice()).unwrap_or(&[]);
-                        let tb = sillar_webgl::gl::type_bytes(at.ty) as usize;
-                        let mut out = Vec::with_capacity(n as usize * at.size as usize * 4);
-                        for i in 0..n as usize {
-                            let base = at.offset as usize + i * at.eff_stride() as usize;
-                            for c in 0..at.size as usize {
-                                out.extend_from_slice(&component(data, base + c * tb, at.ty, at.normalized).to_le_bytes());
-                            }
-                        }
-                        elems.push((loc, VertexFormat::F32(at.size), at.divisor));
-                        sources.push((loc, Src::Temp(out, at.size as u32 * 4)));
-                    }
+                    sources.push((loc, Src::Converted(serial, l, first)));
+                } else {
+                    sources.push((loc, Src::Buf(serial, at.eff_stride(), at.offset)));
                 }
             }
         }
@@ -1448,22 +1410,13 @@ impl Executor {
             }
         }
         // Buffers de Direct3D (creados antes de tomar referencias).
-        let mut temps: Vec<d3d::Buffer> = Vec::new();
-        let generic_buf = io(self.dev.buffer(generic_bytes.len() as u32, BufferKind::Vertex))?;
-        io(self.dev.write_buffer(&generic_buf, 0, &generic_bytes))?;
+        io(self.generic.set(&self.dev, &generic_bytes))?;
         for (_, s) in &sources {
             match s {
                 Src::Buf(serial, ..) => {
                     self.gpu_buffer(*serial, false)?;
                 }
-                Src::Temp(d, _) => {
-                    let b = io(self.dev.buffer(d.len().max(4) as u32, BufferKind::Vertex))?;
-                    let mut pd = d.clone();
-                    pd.resize(b.size() as usize, 0);
-                    io(self.dev.write_buffer(&b, 0, &pd))?;
-                    temps.push(b);
-                }
-                Src::Generic(_) => {}
+                Src::Converted(..) | Src::Generic(_) => {}
             }
         }
         let temp_ib = match &temp_index {
@@ -1527,7 +1480,7 @@ impl Executor {
         let viewport = [vp[0] as f32, vp[1] as f32, vp[2] as f32, vp[3] as f32, st.depth_range[0], st.depth_range[1]];
         let dr = [st.depth_range[0], st.depth_range[1], st.depth_range[1] - st.depth_range[0], 0.0];
         let dr_bytes: Vec<u8> = dr.iter().flat_map(|f| f.to_le_bytes()).collect();
-        io(self.dev.write_buffer(&self.dr_cb, 0, &dr_bytes))?;
+        io(self.dr_cb.set(&self.dev, &dr_bytes))?;
         let dkey = self.depth_state(dd)?;
         let rkey = self.raster_state((cull, front_ccw, bias, slope.to_bits(), scissor_on, t.multisampled))?;
         self.blend_state(vec![bd; n_rt])?;
@@ -1614,16 +1567,11 @@ impl Executor {
         // Referencias para la llamada.
         let gp = self.progs.get(&lp.serial).and_then(|p| p.as_ref()).expect("programa creado");
         let mut vbs: Vec<Option<(&d3d::Buffer, u32, u32)>> = vec![None; 16];
-        let mut ti = 0;
         for (loc, s) in &sources {
             let b = match s {
-                Src::Buf(serial, stride, off) => self.bufs.get(serial).and_then(|g| g.vb.as_ref()).map(|b| (b, *stride, *off)),
-                Src::Temp(_, stride) => {
-                    let b = &temps[ti];
-                    ti += 1;
-                    Some((b, *stride, 0))
-                }
-                Src::Generic(l) => Some((&generic_buf, 0, l * 16)),
+                Src::Buf(serial, stride, off) => self.bufs.get(serial).and_then(|g| g.vertex()).map(|b| (b, *stride, *off)),
+                Src::Converted(serial, l, first) => self.bufs.get(serial).and_then(|g| g.converted(l, *first)).map(|(b, at)| (b, l.out_stride(), at)),
+                Src::Generic(l) => Some((&self.generic.buf, 0, l * 16)),
             };
             match b {
                 Some(b) => vbs[*loc as usize] = Some(b),
@@ -1635,7 +1583,7 @@ impl Executor {
         }
         let index = match (&temp_ib, &temp_index, index_src) {
             (Some(b), Some((_, wide)), _) => Some(d3d::IndexBinding { buffer: b, wide: *wide, offset: 0 }),
-            (_, _, Some((serial, wide, off))) => match self.bufs.get(&serial).and_then(|g| g.ib.as_ref()) {
+            (_, _, Some((serial, wide, off))) => match self.bufs.get(&serial).and_then(|g| g.index()) {
                 Some(b) => Some(d3d::IndexBinding { buffer: b, wide, offset: off }),
                 None => return Ok(()),
             },
@@ -1659,14 +1607,14 @@ impl Executor {
         let vs_tex = tex_refs(&tex_keys[0]);
         let ps_tex = tex_refs(&tex_keys[1]);
         let rtv_refs: Vec<Option<&d3d::Rtv>> = t.rtvs.iter().map(|r| r.as_ref()).collect();
-        let mut stage_cbs: [Vec<Option<&d3d::Buffer>>; 2] = [vec![Some(&gp.cb), Some(&self.dr_cb)], vec![Some(&gp.cb), Some(&self.dr_cb)]];
+        let mut stage_cbs: [Vec<Option<&d3d::Buffer>>; 2] = [vec![Some(&gp.cb), Some(&self.dr_cb.buf)], vec![Some(&gp.cb), Some(&self.dr_cb.buf)]];
         for (stage, slot) in &ubo_slots {
             let v = &mut stage_cbs[*stage];
             let i = 2 + *slot as usize;
             if v.len() <= i {
                 v.resize(i + 1, None);
             }
-            v[i] = self.ubos.get(&(*stage, *slot));
+            v[i] = self.ubos.get(&(*stage, *slot)).map(|k| &k.buf);
         }
         let gp = self.progs.get(&lp.serial).and_then(|p| p.as_ref()).expect("programa creado");
         let so_refs: Vec<&d3d::Buffer> = so.iter().map(|x| &x.0).collect();
@@ -1702,8 +1650,7 @@ impl Executor {
             if let Some(g) = self.bufs.get_mut(serial) {
                 let start = *offset as usize;
                 let n = bytes.len().min(g.data.len().saturating_sub(start));
-                g.data[start..start + n].copy_from_slice(&bytes[..n]);
-                (g.vb_dirty, g.ib_dirty) = (true, true);
+                g.write(start, &bytes[..n]);
             }
         }
         Ok(())

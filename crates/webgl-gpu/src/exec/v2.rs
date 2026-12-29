@@ -2,7 +2,7 @@
 //! matrices), bloques de uniformes, copias entre buffers, `clearBuffer*`, `blitFramebuffer` y
 //! multimuestreo. Las ordenes ya estan validadas por el estado compartido.
 
-use super::{Executor, GpuTex, Lost, d3d_format, face, io, is_cube_face};
+use super::{Executor, GpuTex, Kept, Lost, d3d_format, face, io, is_cube_face};
 use sillar_sys_gpu::gl::{Format, TextureDesc, VertexFormat};
 use sillar_webgl::gl::consts::*;
 use sillar_webgl::gl::consts2::*;
@@ -132,21 +132,19 @@ impl Executor {
             let Some(ib) = self.st.v2.uniform_bindings.get(binding).cloned().flatten() else { continue };
             let serial = ib.buffer.borrow().track.serial;
             let size = (b.data_size.max(16)).div_ceil(16) * 16;
-            let mut bytes = vec![0u8; size as usize];
-            if let Some(g) = self.bufs.get(&serial) {
+            let bytes = self.bufs.get(&serial).map_or(&[][..], |g| {
                 let start = (ib.offset as usize).min(g.data.len());
                 let end = (start + ib.available() as usize).min(g.data.len()).min(start + size as usize);
-                bytes[..end - start].copy_from_slice(&g.data[start..end]);
-            }
+                &g.data[start..end]
+            });
             for (stage, slot) in [(0usize, b.slot_vs), (1usize, b.slot_fs)] {
                 let Some(slot) = slot else { continue };
                 let key = (stage, slot);
-                if self.ubos.get(&key).is_none_or(|x| x.size() != size) {
-                    let buf = io(self.dev.buffer(size, sillar_sys_gpu::gl::BufferKind::Constant))?;
-                    self.ubos.insert(key, buf);
+                if self.ubos.get(&key).is_none_or(|x| x.buf.size() != size) {
+                    self.ubos.insert(key, io(Kept::new(&self.dev, size, sillar_sys_gpu::gl::BufferKind::Constant))?);
                 }
-                if let Some(buf) = self.ubos.get(&key) {
-                    io(self.dev.write_buffer(buf, 0, &bytes))?;
+                if let Some(k) = self.ubos.get_mut(&key) {
+                    io(k.set(&self.dev, bytes))?;
                 }
                 used.push(key);
             }
@@ -366,12 +364,8 @@ impl Executor {
                 let (Some((rs, _)), Some((ws, _))) = (self.bound_buffer(*read), self.bound_buffer(*write)) else { return Ok(()) };
                 let (ro, wo, n) = (*read_offset as usize, *write_offset as usize, *size as usize);
                 let src = self.bufs.get(&rs).and_then(|g| g.data.get(ro..ro + n)).map(|s| s.to_vec());
-                if let (Some(src), Some(g)) = (src, self.bufs.get_mut(&ws))
-                    && let Some(dst) = g.data.get_mut(wo..wo + n)
-                {
-                    dst.copy_from_slice(&src);
-                    g.vb_dirty = true;
-                    g.ib_dirty = true;
+                if let (Some(src), Some(g)) = (src, self.bufs.get_mut(&ws)) {
+                    g.write(wo, &src);
                 }
             }
             Cmd2::ClearBuffer { buffer, drawbuffer, kind, v } => self.clear_buffer(*buffer, *drawbuffer, *kind, *v)?,

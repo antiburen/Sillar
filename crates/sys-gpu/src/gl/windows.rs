@@ -14,7 +14,7 @@ use crate::d3d::D3dCompiler;
 use sillar_sys_ffi::com::{ComPtr, hr_check};
 use sillar_sys_ffi::com_call;
 use sillar_sys_ffi::w32::HRESULT;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io;
 use std::marker::PhantomData;
@@ -313,6 +313,10 @@ pub struct Texture {
     t: ComPtr,
     desc: TextureDesc,
     mips: bool,
+    /// Vistas de destino ya creadas, por nivel y capa: cada dibujo pide la suya, y crearla cuesta mas
+    /// que el dibujo. Como mucho una por nivel y capa, y se van con la textura.
+    rtvs: RefCell<Vec<(u32, u32, Rtv)>>,
+    dsvs: RefCell<Vec<(u32, u32, Dsv)>>,
 }
 
 impl Texture {
@@ -330,8 +334,10 @@ impl Texture {
 /// Vista para muestrear.
 pub struct Srv(ComPtr);
 /// Vista de destino de color.
+#[derive(Clone)]
 pub struct Rtv(pub(crate) ComPtr);
 /// Vista de profundidad y plantilla.
+#[derive(Clone)]
 pub struct Dsv(ComPtr);
 
 pub struct VertexShader {
@@ -398,7 +404,23 @@ impl Device {
         if size == 0 || size > MAX_BUFFER {
             return Err(invalid("tamano de buffer invalido"));
         }
-        let size = if kind == BufferKind::Constant { size.div_ceil(16) * 16 } else { size.div_ceil(4) * 4 };
+        self.buffer_with(&vec![0u8; size as usize], kind)
+    }
+
+    /// Buffer con `data`, y ceros hasta el tamano que admite Direct3D.
+    pub fn buffer_with(&self, data: &[u8], kind: BufferKind) -> io::Result<Buffer> {
+        if data.is_empty() || data.len() > MAX_BUFFER as usize {
+            return Err(invalid("tamano de buffer invalido"));
+        }
+        let unit = if kind == BufferKind::Constant { 16 } else { 4 };
+        let padded;
+        let data = if data.len().is_multiple_of(unit) {
+            data
+        } else {
+            padded = [data, &[0u8; 16][..unit - data.len() % unit]].concat();
+            &padded
+        };
+        let size = data.len() as u32;
         let bind = match kind {
             BufferKind::Vertex => D3D11_BIND_VERTEX_BUFFER,
             BufferKind::Index => D3D11_BIND_INDEX_BUFFER,
@@ -406,10 +428,9 @@ impl Device {
             BufferKind::StreamOut => D3D11_BIND_STREAM_OUTPUT,
         };
         let d = BUFFER_DESC { ByteWidth: size, Usage: D3D11_USAGE_DEFAULT, BindFlags: bind, CPUAccessFlags: 0, MiscFlags: 0, StructureByteStride: 0 };
-        let zeros = vec![0u8; size as usize];
-        let init = SUBRESOURCE_DATA { pSysMem: zeros.as_ptr().cast(), SysMemPitch: 0, SysMemSlicePitch: 0 };
+        let init = SUBRESOURCE_DATA { pSysMem: data.as_ptr().cast(), SysMemPitch: 0, SysMemSlicePitch: 0 };
         let mut b = null();
-        // SAFETY: CreateBuffer es la posicion 3; datos iniciales de `size` bytes (a cero).
+        // SAFETY: CreateBuffer es la posicion 3; datos iniciales de `size` bytes.
         let b = unsafe {
             ComPtr::from_out(
                 com_call!(self.dev.as_ptr(), 3, fn(*const BUFFER_DESC, *const SUBRESOURCE_DATA, *mut *mut c_void) -> HRESULT, &d, &init, &mut b),
@@ -553,7 +574,7 @@ impl Device {
             };
             self.create_tex(&td)?
         };
-        let tex = Texture { t, desc: d, mips };
+        let tex = Texture { t, desc: d, mips, rtvs: Default::default(), dsvs: Default::default() };
         self.zero(&tex)?;
         Ok(tex)
     }
@@ -906,6 +927,15 @@ impl Device {
     }
 
     pub fn rtv(&self, t: &Texture, level: u32, layer: u32) -> io::Result<Rtv> {
+        if let Some(v) = t.rtvs.borrow().iter().find(|v| (v.0, v.1) == (level, layer)) {
+            return Ok(v.2.clone());
+        }
+        let v = self.create_rtv(t, level, layer)?;
+        t.rtvs.borrow_mut().push((level, layer, v.clone()));
+        Ok(v)
+    }
+
+    fn create_rtv(&self, t: &Texture, level: u32, layer: u32) -> io::Result<Rtv> {
         let d = t.desc;
         let (_, _, ld) = d.level_size(level);
         let slices = if d.three_d { ld } else { d.layers };
@@ -932,6 +962,15 @@ impl Device {
     }
 
     pub fn dsv(&self, t: &Texture, level: u32, layer: u32) -> io::Result<Dsv> {
+        if let Some(v) = t.dsvs.borrow().iter().find(|v| (v.0, v.1) == (level, layer)) {
+            return Ok(v.2.clone());
+        }
+        let v = self.create_dsv(t, level, layer)?;
+        t.dsvs.borrow_mut().push((level, layer, v.clone()));
+        Ok(v)
+    }
+
+    fn create_dsv(&self, t: &Texture, level: u32, layer: u32) -> io::Result<Dsv> {
         let d = t.desc;
         if !d.format.is_depth() || level >= d.levels || layer >= d.layers || d.three_d {
             return Err(invalid("vista de profundidad invalida"));
