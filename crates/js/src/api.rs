@@ -2047,11 +2047,16 @@ impl Runtime {
     /// Cambia el limite del monton (como [`Limits::heap_bytes`]): un agente lo sube segun cuantos
     /// documentos comparten su runtime. Si se baja por debajo de lo usado, la siguiente reserva
     /// recolecta y, si no basta, falla con `RangeError`.
+    ///
+    /// El anfitrion lo fija en cada entrada: solo bajarlo olvida que la ultima recoleccion no
+    /// libero nada. Si no, una pagina cerca del tope pagaria una completa por entrada.
     pub fn set_heap_limit(&mut self, bytes: usize) {
+        if bytes < self.heap.base_limit {
+            self.pressure_floor = 0;
+        }
         self.limits.heap_bytes = bytes;
         self.heap.base_limit = bytes;
         self.heap.limit = self.heap.entry_limit(bytes);
-        self.pressure_floor = 0;
     }
 
     /// Memoria que el anfitrion ha tomado fuera del heap para el script y no cuenta en el (pixeles,

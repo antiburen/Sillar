@@ -1037,3 +1037,24 @@ fn argumentos_de_anfitrion_de_cualquier_numero() {
          const got = junta(...a), want = a.map((_, i) => 's' + i + i + ',' + i + ',,').join(''); if (got !== want) r.push(n + ':' + got); } r.join(' ') || 'ok'";
     assert_eq!(ev_in(&mut rt, src), "ok");
 }
+
+/// El anfitrion fija el mismo limite en cada entrada: con el heap casi lleno de datos vivos, eso
+/// no puede costar una recoleccion completa cada vez.
+#[test]
+fn setting_the_same_limit_again_does_not_collect_on_every_entry() {
+    const LIMIT: usize = 16 << 20;
+    let mut rt = Runtime::new(Limits { heap_bytes: LIMIT, ..Limits::default() });
+    rt.eval("var keep = []; for (let i = 0; i < 1920; i++) keep.push(new ArrayBuffer(8000)); 0", "t.js").unwrap();
+    rt.collect_garbage();
+    let before = rt.gc_count();
+    for _ in 0..50 {
+        rt.set_heap_limit(LIMIT);
+        rt.eval("keep.length", "t.js").unwrap();
+    }
+    assert!(rt.gc_count() - before <= 2, "{} recolecciones en 50 entradas", rt.gc_count() - before);
+    // Al bajarlo si se vuelve a mirar.
+    let before = rt.gc_count();
+    rt.set_heap_limit(LIMIT - (1 << 20));
+    rt.eval("keep.length", "t.js").unwrap();
+    assert!(rt.gc_count() > before);
+}
