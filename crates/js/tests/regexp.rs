@@ -325,3 +325,58 @@ fn hostile_class_strings_hit_a_limit() {
     assert!(rt.eval(backtracking, "prueba").is_err(), "{backtracking}");
     check(&[(r"/^[\q{aa|aaa}]+$/v.test('a'.repeat(100000))", "true")]);
 }
+
+/// `/re/.test(x)` no crea el objeto mientras `RegExp.prototype` siga como viene: lo que se puede
+/// observar es lo mismo que creandolo, tambien con el recolector en cada reserva.
+#[test]
+fn a_literal_tested_in_place_behaves_like_the_object() {
+    let cases = [
+        // Lo corriente, con cada tipo de argumento y las banderas que miran `lastIndex`.
+        r"var n = 0; for (var w of ['a7', 'b8', 'c7']) if (/7$/.test(w)) n++; n === 2",
+        r"[/1/g.test('1'), /1/g.test('1'), /b/y.test('ab'), /a/y.test('ab'), /4/.test(1234), /undefined/.test(void 0)].join() === 'true,true,false,true,true,true'",
+        r"/(\d)(x)/.test('5x'); RegExp.$1 === '5' && RegExp.lastMatch === '5x'",
+        r"(function () { var s = 'ab'; var f = () => /b/.test(s); return f() })()",
+        r"/a/.test(['x', 'a'])",
+        // Un `test` puesto por la pagina recibe un objeto nuevo cada vez, con su `lastIndex`.
+        r"var t = RegExp.prototype.test, seen = []; RegExp.prototype.test = function (s) { seen.push(this); return t.call(this, s) };
+          var r = [0, 1].map(() => /a/g.test('a')).join(); RegExp.prototype.test = t;
+          r === 'true,true' && seen.length === 2 && seen[0] !== seen[1] && seen[0].lastIndex === 1 && seen[0].source === 'a'",
+        r"var e = RegExp.prototype.exec, self; RegExp.prototype.exec = function (s) { self = this; return null };
+          var r = /a/.test('a'); RegExp.prototype.exec = e; r === false && self instanceof RegExp && self.source === 'a'",
+        // Los argumentos cambian el prototipo: `test` se leyo antes; `exec`, despues.
+        r"var t = RegExp.prototype.test, r = /a/.test((RegExp.prototype.test = () => 'otro', 'a'));
+          var u = /a/.test('a'); RegExp.prototype.test = t; r === true && u === 'otro'",
+        r"var e = RegExp.prototype.exec, self; var r = /a/.test((RegExp.prototype.exec = function () { self = this; return null }, 'a'));
+          RegExp.prototype.exec = e; r === false && self.source === 'a'",
+        // Convertir el argumento ejecuta codigo que cambia `exec`.
+        r"var e = RegExp.prototype.exec; var r = /a/.test({ toString() { RegExp.prototype.exec = () => null; return 'a' } });
+          RegExp.prototype.exec = e; r === false",
+        // `test` leido por un accesor, una vez y antes de los argumentos.
+        r"var d = Object.getOwnPropertyDescriptor(RegExp.prototype, 'test'), log = [];
+          Object.defineProperty(RegExp.prototype, 'test', { configurable: true, get() { log.push('get'); return d.value } });
+          var r = /a/.test((log.push('arg'), 'a')); Object.defineProperty(RegExp.prototype, 'test', d); r && log.join() === 'get,arg'",
+        r"var t = RegExp.prototype.test; RegExp.prototype.test = 1; var m; try { /a/.test('a') } catch (x) { m = x instanceof TypeError }
+          RegExp.prototype.test = t; m === true",
+        // Cambiar otra cosa del prototipo (otra forma) deja el camino corriente.
+        r"RegExp.prototype.extra = 1; var r = /a/.test('a'); delete RegExp.prototype.extra; r",
+        // En un generador, con la llamada a medias.
+        r"function* g() { return /a/.test(yield 1) } var it = g(); it.next(); it.next('a').value === true",
+    ];
+    for stress in [false, true] {
+        for src in cases {
+            let mut rt = Runtime::new(Limits::default());
+            rt.set_gc_stress(stress);
+            assert_eq!(ev(&mut rt, src), "true", "{src} (estres {stress})");
+        }
+    }
+}
+
+/// Una busqueda que no acaba da el mismo error, con la misma pila, con el literal que sin el.
+#[test]
+fn a_literal_test_that_gives_up_fails_like_the_call() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = r"var s = 'a'.repeat(40) + '!', lines = [];
+        try { /^(a+)+\1$/.test(s) } catch (e) { lines.push(e.message, e.stack.split('\n')[1].trim()) }
+        lines.join('|')";
+    assert_eq!(ev(&mut rt, src), "Regular expression too complex: step limit exceeded|at RegExp.test (<anonymous>)");
+}

@@ -404,6 +404,13 @@ impl Compiler<'_> {
         Ok(Some(args.len() as u16))
     }
 
+    /// Las dos constantes de un literal de expresion regular, seguidas; devuelve la primera.
+    fn regex_consts(&mut self, p: Name, f: Name) -> u32 {
+        self.unit.consts.push(Const::Str(self.names.list[p as usize].clone()));
+        self.unit.consts.push(Const::Str(self.names.list[f as usize].clone()));
+        self.unit.consts.len() as u32 - 2
+    }
+
     /// Deja la funcion en `base` y su `this` en `base + 1`, siempre que no sea undefined:
     /// entonces no lo escribe y devuelve `true`.
     fn callee(&mut self, n: N, base: R) -> CResult<bool> {
@@ -574,9 +581,7 @@ impl Compiler<'_> {
                 self.emit(Op::LoadBool(dst, false));
             }
             &Node::Regex(p, f) => {
-                self.unit.consts.push(Const::Str(self.names.list[p as usize].clone()));
-                self.unit.consts.push(Const::Str(self.names.list[f as usize].clone()));
-                let c = self.unit.consts.len() as u32 - 2;
+                let c = self.regex_consts(p, f);
                 self.emit(Op::RegExp(dst, c));
             }
             Node::Template(strs, exprs) => {
@@ -762,7 +767,26 @@ impl Compiler<'_> {
                 if at != n {
                     self.at(at);
                 }
+                // `/re/.test(x)`: el objeto del literal solo hace falta si algo puede verlo.
+                let literal = match self.ast.get(*callee) {
+                    &Node::Member(o, name, false)
+                        if !*opt
+                            && args.len() == 1
+                            && !matches!(self.ast.get(args[0]), Node::Spread(_))
+                            && self.names.list[name as usize].iter().copied().eq("test".encode_utf16()) =>
+                    {
+                        match self.ast.get(o) {
+                            &Node::Regex(p, f) => Some((p, f)),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                let skip = literal.map(|_| self.emit_t(Op::RegExpCallee(base)));
                 let no_this = self.callee(*callee, base)?;
+                if let Some(skip) = skip {
+                    self.patch(skip);
+                }
                 if *opt {
                     self.opt_exit(base);
                 }
@@ -782,6 +806,10 @@ impl Compiler<'_> {
                             self.emit(Op::CallEval(base, argc, dst));
                             self.emit(Op::Target(site));
                         } else {
+                            if let Some((p, f)) = literal {
+                                let c = self.regex_consts(p, f);
+                                self.emit(Op::RegExpTest(base, c));
+                            }
                             self.emit(Op::Call(base, argc, dst));
                         }
                     }

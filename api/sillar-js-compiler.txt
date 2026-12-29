@@ -245,6 +245,8 @@ bytecode: Op::OrI(R, R, i16)
 bytecode: Op::Plus(R, R)
 bytecode: Op::PrivMethod(R, R, R)
 bytecode: Op::RegExp(R, u32)
+bytecode: Op::RegExpCallee(R)
+bytecode: Op::RegExpTest(R, u32)
 bytecode: Op::Ret(R)
 bytecode: Op::RetCtor(R)
 bytecode: Op::RetUndef

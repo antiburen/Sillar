@@ -269,6 +269,72 @@ impl Runtime {
         Some(slot)
     }
 
+    /// El `test` de fabrica, si `RegExp.prototype` sigue teniendo ese y su `exec`: entonces el
+    /// objeto de `/re/.test(s)` no lo puede ver nadie.
+    pub(crate) fn pristine_test(&mut self) -> Option<Value> {
+        let (_, proto, exec) = self.regex_shapes?;
+        let (p, test) = (self.proto(P::RegExp), Value::obj(self.proto(P::RegExpTest)));
+        // `test` se busca: con la misma forma sigue en su ranura, pero no se anoto cual.
+        let (slot, _) = self.heap.lookup(proto, atom::TEST)?;
+        let p = self.heap.obj(p);
+        let same = p.shape == proto && p.slots[exec as usize] == Value::obj(self.proto(P::RegExpExec));
+        (same && p.slots[slot as usize] == test).then_some(test)
+    }
+    /// La expresion del literal cuyas claves empiezan en `consts[c]`, con su patron y banderas.
+    pub(crate) fn literal_regex(&mut self, code: &Code, c: u32) -> Res<(Rc<crate::regexp::Regex>, StrId, StrId)> {
+        let at = |i: u32| code.consts.consts.get(i as usize).and_then(|v| v.as_str());
+        let (Some(p), Some(f)) = (at(c), at(c + 1)) else { return Err(self.type_err("bad bytecode")) };
+        let known = code.consts.regexes.borrow().iter().find(|r| r.0 == c).map(|r| r.1.clone());
+        let re = match known {
+            Some(r) => r,
+            None => {
+                let r = self.regex_for(p, f)?;
+                // Solo los primeros: la busqueda es lineal y hay otro cache detras.
+                let mut list = code.consts.regexes.borrow_mut();
+                if list.len() < 64 {
+                    list.push((c, r.clone()));
+                }
+                r
+            }
+        };
+        Ok((re, p, f))
+    }
+    /// `RegExpTest`: `this` y el argumento estan en `stack[this]` y `stack[this + 1]`. Con el
+    /// objeto sin crear y una cadena, el resultado de `test`; si no, crea el objeto en `this` para
+    /// la llamada y devuelve None.
+    pub(crate) fn literal_test(&mut self, code: &Code, c: u32, this: usize) -> Res<Option<Value>> {
+        if !self.stack[this].is_undefined() {
+            return Ok(None);
+        }
+        let (re, p, f) = self.literal_regex(code, c)?;
+        // Los argumentos pudieron cambiar `exec`, y convertir un objeto a cadena puede hacerlo. Sin
+        // memoria, o si la busqueda no acaba, lo hace la llamada: el error sale con su pila.
+        if let Some(s) = self.stack[this + 1].as_str()
+            && self.heap.fits(0)
+            && self.pristine_test().is_some()
+        {
+            let st = self.s(s);
+            if let Some(hit) = self.regex_run_quiet(&re, &st, 0, re.flags.sticky)? {
+                return Ok(Some(Value::boolean(hit)));
+            }
+        }
+        self.stack[this] = self.regexp_object(re, p, f);
+        Ok(None)
+    }
+    /// [`Self::regex_run`] que no lanza el error de una busqueda sin pasos o sin pila: da None.
+    pub(crate) fn regex_run_quiet(&mut self, re: &crate::regexp::Regex, s: &crate::strings::Str, at: usize, sticky: bool) -> Res<Option<bool>> {
+        match self.regex_try(re, s.view(), at, sticky)? {
+            Some(hit) => self.regex_ran(re, s, at, hit).map(Some),
+            None => Ok(None),
+        }
+    }
+    /// [`Self::regex_try`] que lanza el error de no haber acabado.
+    pub(crate) fn regex_search(&mut self, re: &crate::regexp::Regex, s: crate::strings::View<'_>, at: usize, sticky: bool) -> Res<bool> {
+        match self.regex_try(re, s, at, sticky)? {
+            Some(hit) => Ok(hit),
+            None => Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
+        }
+    }
     pub(crate) fn callback(&self, f: Value) -> Callback {
         let simple = f.as_obj().and_then(|fo| match &self.heap.obj(fo).kind {
             Kind::Func(d) if d.code.flags & (flags::CLASS | flags::HAS_REST | flags::HAS_ARGS | flags::LAZY) == 0 => Some((fo, d.clone())),
@@ -1426,21 +1492,30 @@ impl Runtime {
                     Op::RegExp(d, c) => {
                         sync!();
                         safepoint!();
-                        let (Some(p), Some(f)) = (code.consts.consts[c as usize].as_str(), code.consts.consts[c as usize + 1].as_str()) else { continue };
-                        let known = code.consts.regexes.borrow().iter().find(|r| r.0 == c).map(|r| r.1.clone());
-                        let re = match known {
-                            Some(r) => r,
-                            None => {
-                                let r = tri!(self.regex_for(p, f));
-                                // Solo los primeros: la busqueda es lineal y hay otro cache detras.
-                                let mut list = code.consts.regexes.borrow_mut();
-                                if list.len() < 64 {
-                                    list.push((c, r.clone()));
-                                }
-                                r
-                            }
-                        };
+                        let (re, p, f) = tri!(self.literal_regex(code, c));
                         reg!(d) = self.regexp_object(re, p, f);
+                    }
+                    Op::RegExpCallee(b) => {
+                        let t = target!();
+                        match self.pristine_test() {
+                            Some(test) => {
+                                reg!(b) = test;
+                                reg!(b + 1) = Value::UNDEFINED;
+                                pc = t as usize;
+                            }
+                            None => pc += 1,
+                        }
+                    }
+                    Op::RegExpTest(b, c) => {
+                        sync!();
+                        safepoint!();
+                        let hit = tri!(self.literal_test(code, c, base + b as usize + 1));
+                        // Detras va siempre su `Call`, que dice donde queda el resultado.
+                        if let Some(v) = hit {
+                            let Op::Call(_, _, d) = ops[pc] else { break 'exec self.type_err("bad bytecode") };
+                            reg!(d) = v;
+                            pc += 1;
+                        }
                     }
                     Op::Template(d, i) => {
                         sync!();

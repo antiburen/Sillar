@@ -177,6 +177,12 @@ pub enum Op {
     /// copiar de una vez; si no, un array nuevo con lo que da su iterador.
     SpreadList(R),
     RegExp(R, u32),
+    /// Antes de `/re/.test(x)`, base (funcion, this): con `test` y `exec` de fabrica pone la
+    /// funcion, deja el `this` sin crear (indefinido) y salta a +T, tras lo que la leeria.
+    RegExpCallee(R),
+    /// Antes de su `Call`, base y primera clave del literal: si no se creo el objeto y el
+    /// argumento es una cadena, busca y hace de `Call`; si no, lo crea para que el `Call` siga.
+    RegExpTest(R, u32),
     Template(R, u32),
     Closure(R, u32),
     SetHome(R, R),

@@ -1515,6 +1515,7 @@ modules: type WorkletLoad = (u32, Option<(String, String)>)
 mutation: MoState.microtask_queued: bool
 mutation: MoState.pending: Vec<(u64, sillar_js::Rooted)>
 mutation: MoState.regs: HashMap<NodeId, Vec<Registration>>
+mutation: ObserverData.helper: bool
 mutation: ObserverData.nodes: Vec<NodeId>
 mutation: ObserverData.pending: usize
 mutation: Options.attribute_filter: Option<Rc<[String]>>

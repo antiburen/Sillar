@@ -137,6 +137,10 @@ impl Runtime {
     /// Ejecuta la expresion sobre `s`; las capturas quedan en `regex_scratch`.
     fn regex_run(&mut self, re: &Regex, s: &Str, at: usize, sticky: bool) -> Res<bool> {
         let hit = self.regex_search(re, s.view(), at, sticky)?;
+        self.regex_ran(re, s, at, hit)
+    }
+    /// Lo que deja una busqueda: `RegExp.lastMatch` y compania, y el coste.
+    pub(crate) fn regex_ran(&mut self, re: &Regex, s: &Str, at: usize, hit: bool) -> Res<bool> {
         if hit {
             let caps = &self.regex_scratch.caps[..(re.ncaps as usize * 2).min(self.regex_scratch.caps.len())];
             match &mut self.legacy_match {
@@ -154,9 +158,9 @@ impl Runtime {
         self.work(end.saturating_sub(at) / 4 + 64)?;
         Ok(hit)
     }
-    /// Busca sin tocar nada de la pagina. Se corta como el resto de un guion, por la peticion de
-    /// interrupcion o por su plazo: el motor lo pregunta mientras busca.
-    fn regex_search(&mut self, re: &Regex, s: crate::strings::View<'_>, at: usize, sticky: bool) -> Res<bool> {
+    /// La busqueda, sin tocar nada de la pagina; None si no le llegan los pasos o la pila. Se corta como el resto de un
+    /// guion, por la peticion de interrupcion o por su plazo: el motor lo pregunta mientras busca.
+    pub(crate) fn regex_try(&mut self, re: &Regex, s: crate::strings::View<'_>, at: usize, sticky: bool) -> Res<Option<bool>> {
         let mut scratch = std::mem::take(&mut self.regex_scratch);
         let mut cut = None;
         let found = re.exec(
@@ -172,8 +176,7 @@ impl Runtime {
         self.regex_scratch = scratch;
         match (found, cut) {
             (_, Some(cut)) => Err(cut),
-            (Ok(hit), None) => Ok(hit),
-            (Err(_), None) => Err(self.err(ErrKind::Error, "Regular expression too complex: step limit exceeded")),
+            (found, None) => Ok(found.ok()),
         }
     }
     /// Capturas de todas las coincidencias de una expresion global, seguidas.
@@ -1001,7 +1004,8 @@ pub(super) fn init(rt: &mut Runtime) {
     }
     let e = rt.method(p, "exec", 1, exec);
     rt.protos[P::RegExpExec as usize] = e;
-    rt.method(p, "test", 1, test);
+    let t = rt.method(p, "test", 1, test);
+    rt.protos[P::RegExpTest as usize] = t;
     rt.method(p, "toString", 0, to_string);
     rt.method(p, "compile", 2, compile);
     rt.getter(p, "source", get_source);

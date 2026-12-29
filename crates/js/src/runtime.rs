@@ -49,7 +49,7 @@ atoms! {
     HAS_INDICES = "hasIndices", BUFFER = "buffer", BYTE_LENGTH = "byteLength", BYTE_OFFSET = "byteOffset",
     NAN = "NaN", INFINITY = "Infinity", NEG_INFINITY = "-Infinity", ZERO = "0", GLOBAL_THIS = "globalThis",
     ANONYMOUS = "anonymous", EVAL = "eval", CALLER = "caller", ARGUMENTS = "arguments", SIZE = "size",
-    KEYS = "keys", THIS = "this", AT = "at", MAX_BYTE_LENGTH = "maxByteLength",
+    KEYS = "keys", TEST = "test", THIS = "this", AT = "at", MAX_BYTE_LENGTH = "maxByteLength",
 }
 
 pub(crate) mod sym {
@@ -161,6 +161,7 @@ pub(crate) enum P {
     ArraySpecies,
     RegExpCtor,
     RegExpExec,
+    RegExpTest,
     IntlLocale,
     IntlCollator,
     IntlNumberFormat,

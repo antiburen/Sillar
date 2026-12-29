@@ -68,6 +68,12 @@ especificacion y hace V8 (la biblioteca estandar redondea hacia arriba).
 Textos y JSON: `JSON.parse` se compila una vez para texto estrecho y otra para texto ancho, sin mirar la anchura en
 cada caracter; `JSON.stringify` escribe los enteros en el propio resultado; cadena mas entero (`'k' + i`) crea solo la
 cadena final si cabe en la celda (22 unidades), y `join` anade las cadenas planas del array sin copiarlas antes.
+`/re/.test(x)` no crea el objeto mientras `test` y `exec` de `RegExp.prototype` sean los de fabrica y el argumento sea
+una cadena (`RegExpCallee` y `RegExpTest`); en cuanto algo pudiera verlo, se crea y se llama como siempre.
+
+Probado y descartado: saltarse las menores cuando no liberan nada y la completa siguiente libera justo despues (un
+arbol que mide lo que el presupuesto de lo nuevo vive entero en cada menor). El caso `objects` pasa de 39
+recolecciones a 24, pero solo gana un 4 % de tiempo (1 % con PGO): lo que pesa es marcar en las completas.
 
 Recolector generacional sin mover objetos: las recolecciones menores (cada 1-4 MiB nuevos, una fraccion del limite del heap)
 solo recorren lo creado desde la anterior, lo viejo modificado (barrera de escritura en objetos y celdas) y las raices; la
