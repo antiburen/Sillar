@@ -20,6 +20,7 @@ pub mod lexer;
 pub mod parser;
 #[doc(hidden)]
 pub mod regexp;
+mod regexp_strings;
 
 #[cfg(test)]
 mod parser_tests;

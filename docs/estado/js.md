@@ -9,8 +9,9 @@ de `Set`, `getOrInsert`, `Promise.try`, `RegExp.escape`, `Error.isError` (tambi�
 `Math.sumPrecise` y `f16round`, los buffers redimensionables (`SharedArrayBuffer` crecible) con `transfer`,
 `Float16Array` y `DataView` de 16 bits, base64 y hexadecimal en `Uint8Array`, `Atomics.waitAsync` y `pause`, `JSON.rawJSON` y el texto original en el `reviver` (solo se prepara si la función puede
 leer su tercer argumento; si lo lee, analizar así cuesta más del doble que antes), `using` y `await using` con
-`DisposableStack`, `AsyncDisposableStack` y `SuppressedError`, y en RegExp los modificadores `(?i:…)` y los nombres
-repetidos en alternativas distintas.
+`DisposableStack`, `AsyncDisposableStack` y `SuppressedError`, y en RegExp los modificadores `(?i:…)`, los nombres
+repetidos en alternativas distintas y el modo `v` entero, con `\q{…}` y las propiedades de secuencias (`RGI_Emoji`…, los
+emoji de Emoji 17.0).
 Contando como fallo las 1 145 omitidas por características no soportadas, 97,45 %. Sin compilación JIT, por seguridad:
 el renderer prohíbe el código dinámico, así que el cálculo intensivo será bastante más lento que en Chrome.
 
@@ -166,11 +167,11 @@ No soportado o pendiente:
   recibido), y de los argumentos que sobran respecto a los parámetros solo se guardan si la función usa `arguments`,
   tiene resto o su código lee algún `.arguments`; en las demás, `f.arguments` tiene la longitud correcta y esos
   elementos salen `undefined`.
-- RegExp: cadenas multicarácter en clases `v` y propiedades de secuencias (`RGI_Emoji`...).
-  Sí están `RegExp.$1`…`$9`, `input`, `lastMatch`, `lastParen`, `leftContext` y `rightContext` (los usan detectores de
+- RegExp: sí están `RegExp.$1`…`$9`, `input`, `lastMatch`, `lastParen`, `leftContext` y `rightContext` (los usan detectores de
   navegador como Detectizr), con setters que no hacen nada como en V8 (la propuesta dice que no los haya, y 5 pruebas
   de test262 lo comprueban) y sin su matiz de realms y subclases.
 - `Date` aplica la tabla de cambios de hora que le dé el anfitrión; sin ella, un desplazamiento fijo.
+- Un patrón `v` maneja como mucho 524 288 caracteres de cadenas (unos 40 `\p{RGI_Emoji}`); más es un `SyntaxError`.
 - Topes de una búsqueda de `RegExp`: 12 millones de pasos, más 16 por unidad del texto cuando la puede cortar la
   interrupción (se pregunta cada 65 536 pasos), y una pila de retroceso de 4 millones de entradas de 16 bytes (64 MiB),
   que no cuenta en el montón de la página y no queda reservada. Las repeticiones cuyas alternativas empiezan por

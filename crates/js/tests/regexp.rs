@@ -235,3 +235,93 @@ fn coincidencias_tras_saltar_una_repeticion() {
         assert_eq!(ev(&mut rt, &format!("{{ {src} }}")), *want, "{src}");
     }
 }
+
+fn check(cases: &[(&str, &str)]) {
+    let mut rt = Runtime::new(Limits::default());
+    for (src, want) in cases {
+        assert_eq!(ev(&mut rt, src), *want, "{src}");
+    }
+}
+
+#[test]
+fn emoji_properties_of_strings_match_whole_sequences() {
+    check(&[
+        // Con la que un editor web decide que es un emoji antes de arrancar.
+        (
+            r"const r = /^(?:\p{RGI_Emoji}|[\p{Emoji}&&\p{Extended_Pictographic}])$/v;
+              ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F44D}\u{1F3FD}', '\u{1F1EA}\u{1F1F8}', '\u00A9\uFE0F', 'a', '1'].map(s => +r.test(s)).join('')",
+            "111100",
+        ),
+        (r"'x\u{1F468}\u200D\u{1F4BB}y1\uFE0F\u20E3'.match(/\p{RGI_Emoji}/gv).map(s => s.length).join()", "5,3"),
+        (r"/^[\p{RGI_Emoji_Tag_Sequence}]$/v.test('\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}')", "true"),
+        (r"/^[\p{RGI_Emoji}--\p{RGI_Emoji_Flag_Sequence}]$/v.test('\u{1F1EA}\u{1F1F8}')", "false"),
+        (r"/^[\p{RGI_Emoji}&&\q{\u{1F1EA}\u{1F1F8}|ab}]$/v.test('\u{1F1EA}\u{1F1F8}')", "true"),
+        (r"/(?<=^\p{RGI_Emoji})x/v.test('\u{1F468}\u200D\u{1F4BB}x')", "true"),
+    ]);
+}
+
+/// La mas larga primero, y las demas si lo que sigue no casa; hacia atras y con `i`.
+#[test]
+fn class_strings_try_the_longest_first_and_backtrack() {
+    check(&[
+        (r"/[\q{ab|abc|a}]/v.exec('abcd')[0]", "abc"),
+        (r"/^[\q{ab|abc}]c$/v.exec('abc')[0]", "abc"),
+        (r"/^([\q{a|abc|ab}])(c?)$/v.exec('abc').slice(1).join()", "abc,"),
+        (r"/^([x\q{xy|}])y$/v.exec('xy')[1]", "x"),
+        (r"/(?<=([\q{abc|bc|c}]))$/v.exec('abc')[1]", "abc"),
+        (r"/(?<=^x[\q{abc|bc}])y/v.test('xabcy')", "true"),
+        (r"/[\q{aB|C}]/iv.exec('xAb')[0]", "Ab"),
+        (r"/(?i:[\q{ab}])c/v.test('ABc') && !/(?i:[\q{ab}])c/v.test('ABC')", "true"),
+        (r"/^[\q{}]$/v.test('')", "true"),
+        (r"/^[[a-c\q{de|fg}]--\q{de|b}]+$/v.test('afgc') && !/[[a-c\q{de|fg}]--\q{de|b}]/v.test('deb')", "true"),
+        (r"/^[\q{ab|cd|e}&&[\q{cd|e|f}f]]+$/v.test('cde') && !/[\q{ab|e}&&\q{f}]/v.test('abef')", "true"),
+    ]);
+}
+
+/// En `v` con `i` cada conjunto se pliega antes de operar con el.
+#[test]
+fn v_sets_fold_case_before_set_operations() {
+    check(&[
+        (r"/[^\q{a}]/iv.test('A')", "false"),
+        (r"/[\p{Any}--\q{K}]/iv.test('k')", "false"),
+        (r"/\P{ASCII}/iv.test('\u017F')", "false"),
+        (r"/[\p{Any}--\p{ASCII}]/iv.test('\u017F')", "false"),
+        (r"/[[a-z]--A]/iv.test('a')", "false"),
+        (r"/[\p{gc=Lu}&&a]/iv.test('A')", "true"),
+        (r"/\P{ASCII}/iv.test('\u00C9')", "true"),
+    ]);
+}
+
+#[test]
+fn class_strings_are_syntax_errors_where_they_cannot_be() {
+    let mut rt = Runtime::new(Limits::default());
+    for (pattern, flags) in [
+        (r"\P{RGI_Emoji}", "v"),
+        (r"[\P{Basic_Emoji}]", "v"),
+        (r"[^\p{RGI_Emoji}]", "v"),
+        (r"[^\q{ab}]", "v"),
+        (r"[^[\q{ab}--\q{ab}]]", "v"),
+        (r"[[^\q{}]]", "v"),
+        (r"\p{RGI_Emoji}", "u"),
+        (r"[\p{RGI_Emoji}]", "u"),
+        (r"[a-\p{RGI_Emoji}]", "v"),
+        (r"[\q{(}]", "v"),
+        (r"\q{a}", "v"),
+    ] {
+        let src = format!("new RegExp({pattern:?}, '{flags}')");
+        let e = rt.eval(&src, "prueba").expect_err(&src);
+        assert_eq!(e.name, "SyntaxError", "{src}");
+    }
+    check(&[(r"/[^a--\q{ab}]/v.test('b') && /[^\q{ab}&&a]/v.test('b')", "true")]);
+}
+
+/// Un patron hostil no multiplica las tablas sin limite ni retrocede sin fin.
+#[test]
+fn hostile_class_strings_hit_a_limit() {
+    let mut rt = Runtime::new(Limits::default());
+    let many = r"new RegExp('\\p{RGI_Emoji}'.repeat(1000), 'v')";
+    assert!(ev(&mut rt, many).starts_with("SyntaxError"), "{many}");
+    let backtracking = r"/^(?:[\q{aa|aaa}]|[\q{aaaa|aaaaa}])*$/v.test('a'.repeat(200) + 'b')";
+    assert!(rt.eval(backtracking, "prueba").is_err(), "{backtracking}");
+    check(&[(r"/^[\q{aa|aaa}]+$/v.test('a'.repeat(100000))", "true")]);
+}

@@ -19,4 +19,6 @@ The functions of `src/unicode.rs`: `normalize`, `property`, `is_letter`, `is_id_
 Through its users: `cargo test -p sillar-js -p sillar-intl`.
 
 ## Key files
-`src/unicode.rs`. Generated: `src/unicode_data.rs`.
+`src/unicode.rs` and `src/emoji.rs` (`string_property`, the properties of strings of `\p{...}`).
+Generated: `src/unicode_data.rs` and `src/emoji_data.rs` (by `tools/gen_emoji.py`, from `emoji-data.txt`
+and the CLDR annotations).
