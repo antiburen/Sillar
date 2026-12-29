@@ -214,7 +214,8 @@ impl GpuBuf {
     }
 }
 
-#[cfg(test)]
+// Con el dispositivo de software de Direct3D.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use sillar_sys_gpu::gl::Driver;

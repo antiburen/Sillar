@@ -640,9 +640,10 @@ fn the_newest_of_two_versions_of_a_font_wins() {
     }
 }
 
-/// Con muchos archivos se indexan en varios hilos: las caras salen igual, en el orden de los archivos.
+/// Con muchos archivos se indexan en varios hilos: las caras salen igual, en el orden de los archivos
+/// (todas de la misma version: ver la prueba anterior).
 #[test]
 fn many_files_are_indexed_in_file_order() {
-    let db = FontDb::index(Arc::new(Files((0..100u32).map(|i| versioned_font(i << 16, true)).collect())), 1 << 20);
+    let db = FontDb::index(Arc::new(Files((0..100).map(|_| versioned_font(1 << 16, true)).collect())), 1 << 20);
     assert_eq!(db.faces().iter().map(|f| f.file).collect::<Vec<_>>(), (0..100).collect::<Vec<_>>());
 }
