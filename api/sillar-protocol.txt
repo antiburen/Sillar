@@ -539,6 +539,7 @@ limits: const MESSAGE_WINDOW_BYTES: usize
 limits: const MESSAGE_WINDOW_COUNT: usize
 limits: const MIN_SCALE: f32
 limits: const MIN_ZOOM: f32
+limits: const NEXT_TASK: &str
 limits: const TIMING_MARKS: usize
 limits: const UPLOAD_WINDOW: u64
 macro wire_enum!
