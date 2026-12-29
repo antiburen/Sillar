@@ -8,6 +8,7 @@
 
 pub mod dates;
 pub mod downloads;
+pub mod form_privacy;
 pub mod locale;
 pub mod passwords;
 pub mod pending;

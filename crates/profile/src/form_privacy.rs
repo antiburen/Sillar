@@ -2,7 +2,6 @@
 //! tarjeta que la pagina no marca (y con ellos su formulario entero: caducidad, codigo) y los
 //! campos que por su nombre son un codigo de tarjeta o un IBAN.
 
-use sillar_host::frame_forms::FrameForm;
 use sillar_protocol::{FormState, SavedControl};
 use std::collections::HashSet;
 
@@ -25,12 +24,12 @@ fn pays(c: &SavedControl) -> bool {
 }
 
 /// Lo que de una pagina se puede escribir en disco: lo del documento de la pestana (camino vacio) y
-/// lo de cada marco. Con un numero de tarjeta en cualquiera de ellos, de los marcos no va nada, ni
+/// lo de cada marco (su camino y lo suyo). Con un numero de tarjeta en cualquiera de ellos, de los marcos no va nada, ni
 /// los campos sueltos del de arriba.
-pub(crate) fn page_for_disk(top: Option<&FormState>, frames: &[FrameForm]) -> Vec<(Vec<u32>, FormState)> {
-    let paid = !frames.is_empty() && top.into_iter().chain(frames.iter().map(|f| &f.form)).any(|f| f.controls.iter().any(pays));
+pub fn page_for_disk(top: Option<&FormState>, frames: &[(&[u32], &FormState)]) -> Vec<(Vec<u32>, FormState)> {
+    let paid = !frames.is_empty() && top.into_iter().chain(frames.iter().map(|f| f.1)).any(|f| f.controls.iter().any(pays));
     let top = top.map(|f| (Vec::new(), for_disk(f, paid)));
-    let frames = frames.iter().filter(|_| !paid).map(|f| (f.path.clone(), for_disk(&f.form, false)));
+    let frames = frames.iter().filter(|_| !paid).map(|(path, form)| (path.to_vec(), for_disk(form, false)));
     top.into_iter().chain(frames).collect()
 }
 
@@ -94,8 +93,8 @@ mod tests {
         let page = |control: SavedControl| FormState { url: "https://a.test/".into(), controls: vec![control] };
         let top = page(control("No owner", "Ana", false));
         for (value, kept) in [("Eva", vec!["Ana", "Eva"]), ("4111 1111 1111 1111", vec![])] {
-            let frames = [FrameForm { path: vec![0], form: page(control("No owner", value, false)) }];
-            let got: Vec<String> = page_for_disk(Some(&top), &frames).into_iter().flat_map(|f| f.1.controls).flat_map(|c| c.values).collect();
+            let frame = page(control("No owner", value, false));
+            let got: Vec<String> = page_for_disk(Some(&top), &[(&[0], &frame)]).into_iter().flat_map(|f| f.1.controls).flat_map(|c| c.values).collect();
             assert_eq!(got, kept);
         }
     }

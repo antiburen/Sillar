@@ -13,6 +13,7 @@ DemuxerGpu: fn video_decoder_gpu(&self, index: u32, device: &Device) -> io::Resu
 Device:: fn adapter(&self) -> io::Result<AdapterInfo>
 Device:: fn blend_state(&self, rts: &[BlendDesc]) -> io::Result<BlendState>
 Device:: fn buffer(&self, size: u32, kind: BufferKind) -> io::Result<Buffer>
+Device:: fn buffer_with(&self, data: &[u8], kind: BufferKind) -> io::Result<Buffer>
 Device:: fn clear(&self, tex: &Texture, rgba: [f32; 4]) -> io::Result<()>
 Device:: fn clear(&self, v: &Rtv, rgba: [f32; 4])
 Device:: fn clear_depth(&self, v: &Dsv, depth: Option<f32>, stencil: Option<u8>)

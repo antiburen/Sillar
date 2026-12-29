@@ -142,6 +142,7 @@ downloads: fn partial(p: &Path) -> PathBuf
 downloads: fn sanitize(name: &str) -> String
 downloads: fn suggested_name(content_disposition: Option<&str>, url: &sillar_url::Url, mime: &str) -> String
 downloads: fn unique_path(dir: &Path, name: &str) -> PathBuf
+form_privacy: fn page_for_disk(top: Option<&FormState>, frames: &[(&[u32], &FormState)]) -> Vec<(Vec<u32>, FormState)>
 impl Address
 impl AddressBook
 impl Backoff
@@ -174,6 +175,7 @@ locale: fn site_languages(ui: &str, chosen: bool, windows: &[String]) -> Vec<Str
 locale: fn ui_language(permissions: &[(String, u32)]) -> u32
 mod dates
 mod downloads
+mod form_privacy
 mod locale
 mod passwords
 mod passwords::addresses

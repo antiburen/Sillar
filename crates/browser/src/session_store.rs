@@ -7,13 +7,13 @@
 use crate::app::App;
 use crate::app::tab::{Entry, Tab, Transition};
 use crate::app::window::BrowserWindow;
-use crate::form_privacy;
 use crate::history::marcos::{Wanted, frames_for_disk, run_from_disk};
 use crate::profile::{self, Profile, SessionArea, SessionAsked, SessionBack, SessionEntry, SessionForm, SessionFrames, SessionScroll, SessionTab};
 use crate::storage::LocalStorage;
 use sillar_host::Asked;
 use sillar_host::frame_forms::{self, FrameForm};
 use sillar_net::{AddressSpace, ReferrerPolicy};
+use sillar_profile::form_privacy;
 use sillar_protocol::{Bytes, limits};
 use sillar_url::{Origin, Url};
 use std::sync::Arc;
@@ -328,7 +328,8 @@ fn forms_of(stamps: &[BackStamp], tabs: &[&Tab], forgotten: impl Fn(&str) -> boo
                     continue;
                 }
                 let top = e.state.form.as_deref().filter(|f| f.url == e.url.as_str());
-                for (frame, form) in form_privacy::page_for_disk(top, &e.state.frames) {
+                let frames: Vec<_> = e.state.frames.iter().map(|f| (&f.path[..], &f.form)).collect();
+                for (frame, form) in form_privacy::page_for_disk(top, &frames) {
                     let size = form.size();
                     let gone = !frame.is_empty() && Url::parse(&form.url).is_ok_and(|u| u.host_str().is_some_and(&forgotten));
                     if form.controls.is_empty() || size > room || gone {
