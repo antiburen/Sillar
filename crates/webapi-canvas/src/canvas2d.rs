@@ -146,7 +146,6 @@ pub struct Ctx2D {
     will_read: bool,
     color_space: String,
     desynchronized: bool,
-    offscreen: bool,
 }
 
 #[doc(hidden)] // interno de sillar-webapi
@@ -1324,6 +1323,8 @@ fn get_context(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     let surface = element_surface(cx, n);
     let o = new_context(cx, rt, surface, settings, false)?;
+    // Quien guarda solo el contexto conserva tambien su lienzo.
+    cx.slot_set(rt, o, "canvas", el)?;
     cx.slot_set(rt, el, "ctx", o)?;
     cx.slot_set(rt, el, "mode", Value::number(1.0))?;
     Ok(o)
@@ -1428,17 +1429,7 @@ fn settings(cx: &Cx, rt: &mut Runtime, kind: &str, opts: Value) -> Res<Settings>
 fn new_context(cx: &Cx, rt: &mut Runtime, surface: Rc<RefCell<Surface>>, settings: Settings, offscreen: bool) -> HostResult {
     let Settings { alpha, color_space, desynchronized, will_read } = settings;
     let c = cx.c().get(if offscreen { "OffscreenCanvasRenderingContext2D" } else { "CanvasRenderingContext2D" });
-    let ctx = Ctx2D {
-        surface: surface.clone(),
-        st: St::default(),
-        stack: Vec::new(),
-        path: Builder::default(),
-        alpha,
-        will_read,
-        color_space,
-        desynchronized,
-        offscreen,
-    };
+    let ctx = Ctx2D { surface: surface.clone(), st: St::default(), stack: Vec::new(), path: Builder::default(), alpha, will_read, color_space, desynchronized };
     let o = cx.new_obj(rt, c, ObjData::area_new(ctx))?;
     if !alpha {
         // Lienzo opaco: empieza en negro.
@@ -1870,12 +1861,8 @@ fn ctx_methods(c: Cls) -> Cls {
             Ok(o)
         })
         .getter("canvas", |cx, rt, call| {
-            let d = this_ctx(cx, rt, call)?;
-            let (node, off) = with_ctx(cx, d, |c| (c.surface.borrow().node, c.offscreen)).unwrap_or((None, false));
-            if off {
-                return cx.slot_get(rt, call.this, "canvas");
-            }
-            cx.wrap_opt(rt, node)
+            this_ctx(cx, rt, call)?;
+            cx.slot_get(rt, call.this, "canvas")
         })
         .method("scale", 2, |cx, rt, call| transform_op(cx, rt, call, 2, "scale", |m, a| *m = cpath::mul(m, &[a[0], 0.0, 0.0, a[1], 0.0, 0.0])))
         .method("rotate", 1, |cx, rt, call| {

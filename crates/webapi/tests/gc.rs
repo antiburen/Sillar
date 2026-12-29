@@ -584,6 +584,35 @@ fn documentos_sueltos_iteradores_y_nodos_de_otra_ventana_sujetan_su_arbol() {
 
 /// Una sola tarea que crea cientos de miles de eventos: los datos de los muertos se sueltan
 /// dentro de ella y sus huecos se reutilizan.
+/// Un editor de imagenes guarda solo los contextos de sus lienzos de trabajo, que no estan en la pagina.
+#[test]
+fn un_contexto_sujeta_su_lienzo() {
+    let (mut w, shared) = window();
+    shared.canvas.set(true);
+    js(
+        &mut w,
+        r#"
+        var contextos = ['2d', 'bitmaprenderer'].map(function (tipo) {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.marca = tipo;
+            return c.getContext(tipo);
+        });
+        "#,
+    );
+    for _ in 0..3 {
+        w.collect_garbage();
+    }
+    check(
+        &mut w,
+        r#"
+        eq(contextos.map(c => c.canvas && c.canvas.width + c.canvas.marca).join(), '642d,64bitmaprenderer');
+        const c = contextos[0].canvas;
+        eq(c.getContext('2d'), contextos[0]); eq(contextos[0].canvas, c);
+        "#,
+    );
+}
+
 #[test]
 fn una_tarea_larga_no_acumula_los_eventos_muertos() {
     // Mide lo que se retiene tras muchisimas creaciones: recogiendo en cada punto seguro tardaria
