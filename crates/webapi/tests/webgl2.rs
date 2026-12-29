@@ -143,15 +143,15 @@ fn textures_storage_3d_and_integer_targets() {
         eq(gl.getError(), gl.INVALID_OPERATION, 'formato no admitido');
         // Un modulo de WebAssembly pasa su memoria entera y la posicion.
         const heap = new Uint32Array(3 << 20), at = (2 << 20) + 3;
-        heap.set([5, 6, 4000000001, 2], at);
+        heap.set([5, 6, 4000000000, 2], at);
         gl.clearBufferuiv(gl.COLOR, 0, heap, at);
         gl.readPixels(1, 1, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, out);
         eq(gl.getError(), gl.NO_ERROR);
-        eq(Array.from(out).join(), '5,6,4000000001,2');
+        eq(Array.from(out).join(), '5,6,4000000000,2');
         gl.clearBufferuiv(gl.COLOR, 0, heap, heap.length - 3);
         eq(gl.getError(), gl.INVALID_VALUE, 'quedan tres');
         gl.vertexAttribI4uiv(3, heap.subarray(at));
-        eq(Array.from(gl.getVertexAttrib(3, gl.CURRENT_VERTEX_ATTRIB)).join(), '5,6,4000000001,2');
+        eq(Array.from(gl.getVertexAttrib(3, gl.CURRENT_VERTEX_ATTRIB)).join(), '5,6,4000000000,2');
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         "#
     );

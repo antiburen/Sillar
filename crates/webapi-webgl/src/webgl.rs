@@ -881,6 +881,9 @@ fn a_i64(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<i64> {
     to_i64(cx, rt, call.arg(i))
 }
 fn need_n(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) -> Res<()> {
+    if call.args.len() >= n {
+        return Ok(());
+    }
     need(cx, rt, call, n, &format!("{what}' on 'WebGLRenderingContext"))
 }
 
