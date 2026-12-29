@@ -156,7 +156,7 @@ fn script(port: u16, local: &str) -> String {
          capturar dos.png\n\
          tecla ctrl+p\nesperar_dialogo 120\nreloj 500\n\
          tecla enter\nesperar_dialogo 120\nreloj 500\n\
-         tecla enter\ninforme cerrado.txt\nesperar_color 2040e0 9000\ncerrar_ventana\n"
+         tecla enter\ninforme cerrado.txt\nesperar_color 2040e0 9000\nesperar 300\ncerrar_ventana\n"
     )
 }
 

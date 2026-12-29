@@ -528,6 +528,12 @@ impl Fake {
     /// mientras se le pida esperar. Con los datos anadidos tiene que llegar; el tope de espera
     /// solo corta un video parado para siempre.
     fn play_until(&mut self, target: i64, what: &str) {
+        self.play_paced(target, what, Duration::from_millis(1));
+    }
+
+    /// Lo mismo, con un fotograma de reloj cada `pace`: a uno por milisegundo, un equipo lento no
+    /// llega a ensenar los ultimos.
+    fn play_paced(&mut self, target: i64, what: &str, pace: Duration) {
         let until = Instant::now() + Duration::from_secs(120);
         while !self.ended && self.control.clock() < target {
             self.pictures();
@@ -546,7 +552,7 @@ impl Fake {
                 self.gpu.lock().unwrap().shown / 10_000,
                 self.soft_shown / 10_000
             );
-            std::thread::sleep(Duration::from_millis(1));
+            std::thread::sleep(pace);
         }
     }
 
@@ -903,7 +909,7 @@ fn replacing_what_is_being_watched_never_shows_older_pictures() {
     store.apply(sillar_protocol::MseOp::Remove { track: 1, start: 0, end: FRAME * 1000 }).unwrap();
     append("rehacer-b", (640, 360, 90));
     store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
-    f.play_until(i64::MAX, "tras el cambio");
+    f.play_paced(i64::MAX, "tras el cambio", Duration::from_millis(8));
     let g = f.gpu.lock().unwrap();
     assert_eq!(g.opens, 2, "otro decodificador");
     assert!(g.history.is_sorted(), "hacia atras: {:?}", g.history.iter().map(|t| t / FRAME).collect::<Vec<_>>());
