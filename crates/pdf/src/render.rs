@@ -1192,7 +1192,12 @@ impl Painter<'_> {
         for it in items {
             match it {
                 Object::Str(bytes) => {
-                    for &code in bytes {
+                    let mut at = 0;
+                    while at < bytes.len() {
+                        let (code, len) = font.decode(&bytes[at..]);
+                        // El espaciado de palabra es solo del codigo 32 de un byte (9.3.3).
+                        let space = len == 1 && bytes[at] == b' ';
+                        at += len;
                         self.ops += 1;
                         if self.ops > self.doc.limits().max_ops_per_page {
                             return Err(Error::Limit("operadores de la pagina"));
@@ -1202,29 +1207,42 @@ impl Painter<'_> {
                         if !hidden && finite(&trm) {
                             if font.type3.is_some() {
                                 if fill || clip {
-                                    self.type3_glyph(&font, code, &trm, frame)?;
+                                    self.type3_glyph(&font, code as u8, &trm, frame)?;
                                 }
-                            } else if (fill || stroke || clip)
-                                && let Some(o) = font.outline(code)
-                            {
-                                self.charge(o.points.len() as u64)?;
-                                append_path(&mut run, &o, &concat(&font.glyph_matrix, &trm));
-                                if run.points.len() > sillar_gfx::path::MAX_FLAT_POINTS / 8 {
-                                    self.paint_text(std::mem::take(&mut run), fill, stroke, clip, res, frame)?;
+                            } else if fill || stroke || clip {
+                                let (outline, work) = font.glyph(code);
+                                // Tambien lo que ha costado un glifo que no sale.
+                                self.charge(work)?;
+                                if let Some(o) = outline {
+                                    self.charge(o.points.len() as u64)?;
+                                    let mut glyph_matrix = font.glyph_matrix;
+                                    if font.vertical() {
+                                        // El origen del glifo queda a `-v` del punto de texto.
+                                        let [vx, vy, _] = font.vertical_metrics(code);
+                                        glyph_matrix[4] -= vx as f64;
+                                        glyph_matrix[5] -= vy as f64;
+                                    }
+                                    append_path(&mut run, &o, &concat(&glyph_matrix, &trm));
+                                    if run.points.len() > sillar_gfx::path::MAX_FLAT_POINTS / 8 {
+                                        self.paint_text(std::mem::take(&mut run), fill, stroke, clip, res, frame)?;
+                                    }
                                 }
                             }
                         }
-                        let mut tx = font.width(code) as f64 * fs + self.gs.char_spacing;
-                        if code == b' ' {
-                            tx += self.gs.word_spacing;
-                        }
-                        self.tm = concat(&[1.0, 0.0, 0.0, 1.0, tx * th, 0.0], &self.tm);
+                        let spacing = self.gs.char_spacing + if space { self.gs.word_spacing } else { 0.0 };
+                        let step = if font.vertical() {
+                            [0.0, font.vertical_metrics(code)[2] as f64 * fs + spacing]
+                        } else {
+                            [(font.advance(code) as f64 * fs + spacing) * th, 0.0]
+                        };
+                        self.tm = concat(&[1.0, 0.0, 0.0, 1.0, step[0], step[1]], &self.tm);
                     }
                 }
                 o => {
                     if let Some(v) = o.as_f64() {
-                        let tx = -v / 1000.0 * fs * th;
-                        self.tm = concat(&[1.0, 0.0, 0.0, 1.0, tx, 0.0], &self.tm);
+                        let t = -v / 1000.0 * fs;
+                        let step = if font.vertical() { [0.0, t] } else { [t * th, 0.0] };
+                        self.tm = concat(&[1.0, 0.0, 0.0, 1.0, step[0], step[1]], &self.tm);
                     }
                 }
             }

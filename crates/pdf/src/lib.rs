@@ -11,7 +11,9 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod cmap;
 pub mod color;
+mod composite;
 pub mod content;
 pub mod crypt;
 pub mod document;
@@ -28,6 +30,7 @@ pub mod object;
 pub mod parser;
 pub mod render;
 pub mod shading;
+mod type1;
 pub mod xref;
 
 pub use document::{Document, Page};

@@ -1,26 +1,34 @@
-//! Fuentes simples de PDF (ISO 32000-1, 9.6): Type1 (las 14 estandar y no incrustadas), TrueType,
-//! CFF (`Type1C`), OpenType y Type3. De cada codigo de un byte salen su glifo y su anchura.
+//! Fuentes de PDF (ISO 32000-1, 9.6): Type1, TrueType, CFF (`Type1C`), OpenType y Type3, y la
+//! carga de las compuestas (`composite`). De cada codigo salen su glifo y su anchura.
 //!
-//! Las fuentes no incrustadas (y las Type1 incrustadas, que llegan en F4) se sustituyen por fuentes
-//! del sistema que da [`FontSource`]: Arial por Helvetica, Times New Roman por Times y Courier New por
+//! Las fuentes no incrustadas se sustituyen por fuentes del sistema que da [`FontSource`]: Arial por Helvetica, Times New Roman por Times y Courier New por
 //! Courier tienen las mismas metricas. Las anchuras siempre salen de `/Widths` si estan.
-//!
-//! Type0/CID, CMaps y ToUnicode son de F4 (`docs/estado/pdf.md`).
 
 use crate::Error;
+use crate::cmap::CMap;
+use crate::composite::{self, Composite};
 use crate::document::Document;
 use crate::fontfile::{self, CffInfo};
 use crate::names;
 use crate::object::{Dict, Object, Ref};
+use crate::type1::Type1;
 use sillar_gfx::Path;
 use sillar_text::Font;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 /// Bytes de un programa de fuente incrustado.
 pub const MAX_FONT_BYTES: usize = 32 << 20;
+/// Glifos distintos que pinta una fuente cargada.
+const MAX_FONT_GLYPHS: usize = 8192;
+/// Puntos de contorno que se guardan por fuente; lo que no cabe se traza cada vez.
+const MAX_CACHED_POINTS: usize = 1 << 20;
+/// Pasos de trazar un glifo por primera vez, y de uno que no sale o sale vacio (lo que puede
+/// gastar un programa danado antes de rendirse).
+const BUILD_STEPS: u64 = 2000;
+const EMPTY_BUILD_STEPS: u64 = 10_000;
 
 /// Fuentes del sistema para sustituir las no incrustadas. `family` es una de las familias de
 /// [`SUBSTITUTES`] o el nombre de familia que trae el PDF (p. ej. `Calibri`).
@@ -41,7 +49,7 @@ impl FontSource for NoFonts {
 pub const SUBSTITUTES: [&str; 5] = ["Arial", "Times New Roman", "Courier New", "Symbol", "Segoe UI Symbol"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Program {
+pub(crate) enum Program {
     /// `glyf` o CFF dentro de un sfnt incrustado.
     TrueType,
     /// CFF desnudo incrustado (`Type1C`).
@@ -50,10 +58,19 @@ enum Program {
     System,
     /// Fuente Symbol del sistema (cmap 3,0 con codigos en F0xx).
     SystemSymbol,
+    /// Type1 incrustada (`FontFile`).
+    Type1,
+}
+
+/// Programa del que salen los contornos.
+#[derive(Clone)]
+pub(crate) enum Face {
+    Sfnt(Font),
+    Type1(Rc<Type1>),
 }
 
 /// Programa de fuente leido: la cara, de que tipo es y, si es CFF desnudo, lo que se sabe de el.
-type Loaded = (Font, Program, Option<Rc<CffInfo>>);
+type Loaded = (Face, Program, Option<Rc<CffInfo>>);
 
 /// Programas de fuente ya leidos, por la referencia de su stream: varias fuentes (o la misma
 /// cargada otra vez) que comparten programa no lo vuelven a leer ni a analizar.
@@ -69,16 +86,25 @@ pub struct Type3 {
     pub names: Vec<Option<Vec<u8>>>,
 }
 
+/// Contornos por programa (0 = `face`, despues las reservas) y glifo.
+type Paths = HashMap<(u8, u16), Option<Arc<Path>>>;
+
 pub struct PdfFont {
-    face: Option<Font>,
+    face: Option<Face>,
     /// Unidades de glifo a espacio de texto.
     pub glyph_matrix: [f64; 6],
+    /// Glifo de cada codigo de una fuente simple.
     gids: Box<[u16; 256]>,
     /// Anchura de cada codigo en espacio de texto (ya dividida por 1000 o por la matriz de Type3).
     widths: Box<[f32; 256]>,
     pub type3: Option<Type3>,
-    /// Fuente vertical: no en v1 (es de Type0).
-    paths: RefCell<HashMap<u16, Option<Arc<Path>>>>,
+    composite: Option<Box<Composite>>,
+    /// El programa de una compuesta es del sistema, no el incrustado.
+    system: bool,
+    /// Letras del sistema para lo que la sustituta de una compuesta no tiene.
+    fallbacks: Vec<Font>,
+    paths: RefCell<Paths>,
+    cached_points: Cell<usize>,
 }
 
 /// Nombre de glifo a Unicode: tabla de nombres conocidos y las formas `uniXXXX`, `uXXXX[XX]`.
@@ -121,7 +147,7 @@ fn base_encoding(name: &[u8]) -> Option<&'static [&'static str; 256]> {
 }
 
 /// Nombre limpio de una fuente: sin prefijo de subconjunto (`ABCDEF+`).
-fn clean_name(base: &[u8]) -> String {
+pub(crate) fn clean_name(base: &[u8]) -> String {
     let s = String::from_utf8_lossy(base);
     match s.split_once('+') {
         Some((p, rest)) if p.len() == 6 && p.bytes().all(|c| c.is_ascii_uppercase()) => rest.to_string(),
@@ -130,7 +156,7 @@ fn clean_name(base: &[u8]) -> String {
 }
 
 /// Familia de sustitucion, negrita y cursiva a partir del nombre y los indicadores.
-fn substitute(name: &str, flags: i64, weight: Option<f64>, italic_angle: f64) -> (&'static str, bool, bool) {
+pub(crate) fn substitute(name: &str, flags: i64, weight: Option<f64>, italic_angle: f64) -> (&'static str, bool, bool) {
     let lower = name.to_ascii_lowercase();
     let bold = lower.contains("bold")
         || lower.contains("black")
@@ -161,7 +187,7 @@ fn substitute(name: &str, flags: i64, weight: Option<f64>, italic_angle: f64) ->
 }
 
 /// Familia del nombre del PDF para pedirla tal cual (`Calibri-Bold` -> `Calibri`, `ArialMT` -> `Arial`).
-fn family_of(name: &str) -> String {
+pub(crate) fn family_of(name: &str) -> String {
     let base = name.split([',', '-']).next().unwrap_or(name);
     let base = base.strip_suffix("MT").unwrap_or(base);
     let base = base.strip_suffix("PS").unwrap_or(base);
@@ -176,7 +202,30 @@ fn family_of(name: &str) -> String {
     out
 }
 
-/// Lee y analiza un programa incrustado (`/FontFile2` o `/FontFile3`); `None` si no sirve.
+/// El programa incrustado de un descriptor, leido una vez por documento pintado.
+pub(crate) fn embedded(doc: &Document, desc: &Dict, programs: &mut Programs) -> Result<Option<Loaded>, Error> {
+    for key in ["FontFile", "FontFile2", "FontFile3"] {
+        let sref = desc.get(key).and_then(Object::as_ref);
+        let loaded = match sref.and_then(|r| programs.0.get(&r)) {
+            Some(c) => c.clone(),
+            None => {
+                let Some(Object::Stream(s)) = doc.get_key(desc, key)? else { continue };
+                let l = read_program(doc, key, &s)?;
+                if let Some(r) = sref {
+                    programs.0.insert(r, l.clone());
+                }
+                l
+            }
+        };
+        if loaded.is_some() {
+            return Ok(loaded);
+        }
+    }
+    Ok(None)
+}
+
+/// Lee y analiza un programa incrustado (`/FontFile`, `/FontFile2` o `/FontFile3`); `None` si no
+/// sirve.
 fn read_program(doc: &Document, key: &str, s: &crate::object::Stream) -> Result<Option<Loaded>, Error> {
     let bytes = match doc.stream_bytes(s) {
         Ok(b) => b,
@@ -188,24 +237,33 @@ fn read_program(doc: &Document, key: &str, s: &crate::object::Stream) -> Result<
     }
     // Analizarlo cuesta lo que ocupa.
     doc.budget().steps(1 + bytes.len() as u64 / 16)?;
+    // Hay quien guarda un CFF o un sfnt en `FontFile`: se mira lo que es.
+    if key == "FontFile" && !matches!(bytes.first(), Some(0 | 1 | b'O' | b't')) {
+        // El descifrado y el recorrido cuestan mas que leer un sfnt.
+        doc.budget().steps(bytes.len() as u64 / 4)?;
+        return Ok(Type1::parse(&bytes).map(|f| (Face::Type1(Rc::new(f)), Program::Type1, None)));
+    }
     let sub = s.dict.get("Subtype").map(|o| doc.resolve(o)).transpose()?.and_then(|o| o.as_name().map(<[u8]>::to_vec));
-    let bare_cff = key == "FontFile3" && sub.as_deref() != Some(b"OpenType") && bytes.first() == Some(&1);
+    let bare_cff = key != "FontFile2" && sub.as_deref() != Some(b"OpenType") && bytes.first() == Some(&1);
     if bare_cff {
         let info = fontfile::cff_info(&bytes);
         doc.budget().steps(info.as_ref().map_or(0, |i| i.work / 16))?;
         if let Some(info) = info
-            && !info.cid
             && let Ok(f) = Font::from_bytes(fontfile::wrap_cff(&bytes, info.glyphs), 0)
         {
-            return Ok(Some((f, Program::Cff, Some(Rc::new(info)))));
+            return Ok(Some((Face::Sfnt(f), Program::Cff, Some(Rc::new(info)))));
         }
         return Ok(None);
     }
-    Ok(Font::from_bytes(bytes, 0).ok().map(|f| (f, Program::TrueType, None)))
+    let Ok(f) = Font::from_bytes(bytes, 0) else { return Ok(None) };
+    // Un OpenType con CFF por CID: su juego de caracteres dice que glifo es cada CID.
+    let info = f.table(sillar_text::font::Tag(*b"CFF ")).and_then(fontfile::cff_info);
+    doc.budget().steps(info.as_ref().map_or(0, |i| i.work / 16))?;
+    Ok(Some((Face::Sfnt(f), Program::TrueType, info.filter(|i| i.cid).map(Rc::new))))
 }
 
 impl PdfFont {
-    /// Carga una fuente de un diccionario `/Font`. Las fuentes compuestas (Type0) aun no: error.
+    /// Carga una fuente de un diccionario `/Font`.
     pub fn load(doc: &Document, d: &Dict, fonts: &dyn FontSource) -> Result<PdfFont, Error> {
         PdfFont::load_with(doc, d, fonts, &mut Programs::default())
     }
@@ -214,7 +272,7 @@ impl PdfFont {
     pub fn load_with(doc: &Document, d: &Dict, fonts: &dyn FontSource, programs: &mut Programs) -> Result<PdfFont, Error> {
         let subtype = doc.get_key(d, "Subtype")?.and_then(|s| s.as_name().map(<[u8]>::to_vec)).unwrap_or_default();
         if subtype == b"Type0" {
-            return Err(Error::Unsupported("fuentes compuestas (F4)"));
+            return composite::load(doc, d, fonts, programs);
         }
         let base = doc.get_key(d, "BaseFont")?.and_then(|b| b.as_name().map(clean_name)).unwrap_or_default();
         let desc = doc.get_key(d, "FontDescriptor")?.and_then(|o| o.as_dict().cloned()).unwrap_or_default();
@@ -281,34 +339,19 @@ impl PdfFont {
         // Programa de fuente: incrustado o del sistema.
         let mut program = None;
         let mut cff: Option<Rc<CffInfo>> = None;
-        for key in ["FontFile2", "FontFile3"] {
-            if program.is_some() {
-                break;
-            }
-            let sref = desc.get(key).and_then(Object::as_ref);
-            let loaded = match sref.and_then(|r| programs.0.get(&r)) {
-                Some(c) => c.clone(),
-                None => {
-                    let Some(Object::Stream(s)) = doc.get_key(&desc, key)? else { continue };
-                    let l = read_program(doc, key, &s)?;
-                    if let Some(r) = sref {
-                        programs.0.insert(r, l.clone());
-                    }
-                    l
-                }
-            };
-            if let Some((f, prog, info)) = loaded {
-                program = Some((f, prog));
-                cff = info;
-            }
+        if let Some((f, prog, info)) = embedded(doc, &desc, programs)?
+            // Un CFF por CID no sirve a una fuente simple.
+            && !(prog == Program::Cff && info.as_ref().is_some_and(|i| i.cid))
+        {
+            program = Some((f, prog));
+            cff = info;
         }
         if program.is_none() {
             let (fam, bold, italic) = substitute(&base, flags, weight, italic_angle);
             let own = family_of(&base);
-            let f = fonts
-                .font(&own, bold, italic)
-                .map(|f| (f, Program::System))
-                .or_else(|| fonts.font(fam, bold, italic).map(|f| (f, if fam == SUBSTITUTES[3] { Program::SystemSymbol } else { Program::System })));
+            let f = fonts.font(&own, bold, italic).map(|f| (Face::Sfnt(f), Program::System)).or_else(|| {
+                fonts.font(fam, bold, italic).map(|f| (Face::Sfnt(f), if fam == SUBSTITUTES[3] { Program::SystemSymbol } else { Program::System }))
+            });
             program = f;
             // Symbol y ZapfDingbats sin codificacion usan la suya.
             if !has_encoding || base_enc.is_none() {
@@ -331,7 +374,28 @@ impl PdfFont {
 
         let mut gids = Box::new([0u16; 256]);
         let mut glyph_matrix = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
-        if let Some((face, prog)) = &program {
+        // De las Type1 sale tambien la anchura, para los codigos sin `/Widths`.
+        let mut own_widths = [None; 256];
+        if let Some((Face::Type1(f), _)) = &program {
+            glyph_matrix = f.matrix;
+            for code in 0..256 {
+                // Sin nombre en el PDF (o sin codificacion en el) manda la de la fuente.
+                let pdf =
+                    if has_encoding && base_enc.is_some() { code_names[code].as_deref() } else { diffs.iter().rev().find(|d| d.0 == code).map(|d| &d.1[..]) };
+                let own = f.encoding.get(code).and_then(|n| n.as_deref());
+                gids[code] = [pdf, own, code_names[code].as_deref()].into_iter().flatten().map(|n| f.glyph(n)).find(|&g| g != 0).unwrap_or(0);
+                if gids[code] != 0 && widths_pdf[code].is_none() {
+                    let (width, ops) = f.outline(gids[code], &mut PathSink(Path::new()));
+                    doc.budget().steps(ops)?;
+                    own_widths[code] = width;
+                }
+            }
+        }
+        let to_unicode = match (&program, doc.get_key(d, "ToUnicode")?) {
+            (Some((_, Program::System)), Some(Object::Stream(s))) => Some(composite_cmap(doc, &s)?),
+            _ => None,
+        };
+        if let Some((Face::Sfnt(face), prog)) = &program {
             glyph_matrix = match (prog, &cff) {
                 (Program::Cff, Some(info)) => info.matrix,
                 _ => {
@@ -357,7 +421,10 @@ impl PdfFont {
                         if !has_encoding || (symbolic && base_enc.is_none()) { builtin.or(by_name) } else { by_name.or(builtin) }
                     }
                     Program::SystemSymbol => look(c30, 0xF000 | code as u32).or_else(|| look(c30, code as u32)),
-                    Program::System => uni.map(|u| face.glyph_index(u)).filter(|&g| g != 0),
+                    Program::System => {
+                        uni.or_else(|| to_unicode.as_ref().and_then(|m| m.unicode(1, code as u32))).map(|u| face.glyph_index(u)).filter(|&g| g != 0)
+                    }
+                    Program::Type1 => None,
                     Program::TrueType => {
                         let by_uni = || uni.and_then(|u| look(c31, u as u32).or_else(|| look(c310, u as u32)));
                         let by_code30 = || [0u32, 0xF000, 0xF100, 0xF200].iter().find_map(|b| look(c30, b | code as u32));
@@ -389,7 +456,8 @@ impl PdfFont {
             widths[c] = match widths_pdf[c] {
                 Some(w) => (w / 1000.0) as f32,
                 None => match &program {
-                    Some((face, prog)) if gids[c] != 0 || code_names[c].is_some() => {
+                    Some((Face::Type1(_), _)) => own_widths[c].map_or((missing / 1000.0) as f32, |w| (w * glyph_matrix[0]) as f32),
+                    Some((Face::Sfnt(face), prog)) if gids[c] != 0 || code_names[c].is_some() => {
                         let adv = face.advance(gids[c]) as f64;
                         // CFF desnudo: sin hmtx, la anchura no esta; se usa MissingWidth.
                         if *prog == Program::Cff || adv == 0.0 { (missing / 1000.0) as f32 } else { (adv * glyph_matrix[0]) as f32 }
@@ -398,7 +466,31 @@ impl PdfFont {
                 },
             };
         }
-        Ok(PdfFont { face: program.map(|p| p.0), glyph_matrix, gids, widths, type3: None, paths: RefCell::new(HashMap::new()) })
+        Ok(PdfFont::simple(program.map(|p| p.0), glyph_matrix, gids, widths))
+    }
+
+    fn simple(face: Option<Face>, glyph_matrix: [f64; 6], gids: Box<[u16; 256]>, widths: Box<[f32; 256]>) -> PdfFont {
+        PdfFont {
+            face,
+            glyph_matrix,
+            gids,
+            widths,
+            type3: None,
+            composite: None,
+            system: false,
+            fallbacks: Vec::new(),
+            paths: RefCell::new(HashMap::new()),
+            cached_points: Cell::new(0),
+        }
+    }
+
+    pub(crate) fn composite(composite: Composite, face: Option<(Face, Program)>, glyph_matrix: [f64; 6], fallbacks: Vec<Font>) -> PdfFont {
+        let system = face.as_ref().is_some_and(|f| f.1 == Program::System);
+        let mut f = PdfFont::simple(face.map(|f| f.0), glyph_matrix, Box::new([0; 256]), Box::new([0.0; 256]));
+        f.composite = Some(Box::new(composite));
+        f.system = system;
+        f.fallbacks = fallbacks;
+        f
     }
 
     fn load_type3(
@@ -426,43 +518,139 @@ impl PdfFont {
             // Anchuras en espacio de glifo: pasan a texto por la matriz.
             widths[c] = (widths_pdf[c].unwrap_or(0.0) * matrix[0]) as f32;
         }
-        Ok(PdfFont {
-            face: None,
-            glyph_matrix: matrix,
-            gids: Box::new([0; 256]),
-            widths,
-            type3: Some(Type3 { matrix, procs, resources, names }),
-            paths: RefCell::new(HashMap::new()),
+        let mut f = PdfFont::simple(None, matrix, Box::new([0; 256]), widths);
+        f.type3 = Some(Type3 { matrix, procs, resources, names });
+        Ok(f)
+    }
+
+    /// Anchura del codigo (de un byte) en espacio de texto.
+    pub fn width(&self, code: u8) -> f32 {
+        self.advance(code as u64)
+    }
+
+    /// Contorno del glifo del codigo (de un byte) en unidades de glifo, o `None` si no hay glifo.
+    pub fn outline(&self, code: u8) -> Option<Arc<Path>> {
+        self.glyph(code as u64).0
+    }
+
+    /// El codigo con el que empieza `s` (no vacio) y los bytes que ocupa.
+    pub(crate) fn decode(&self, s: &[u8]) -> (u64, usize) {
+        match &self.composite {
+            Some(c) => c.decode(s),
+            None => (s[0] as u64, 1),
+        }
+    }
+
+    pub(crate) fn vertical(&self) -> bool {
+        self.composite.as_ref().is_some_and(|c| c.vertical)
+    }
+
+    /// Vector de posicion y avance de un codigo en escritura vertical.
+    pub(crate) fn vertical_metrics(&self, code: u64) -> [f32; 3] {
+        self.composite.as_ref().map_or([0.0; 3], |c| c.vertical_metrics(code, self.advance(code)))
+    }
+
+    /// Avance horizontal de un codigo en espacio de texto.
+    pub(crate) fn advance(&self, code: u64) -> f32 {
+        let Some(c) = &self.composite else { return self.widths[code as u8 as usize] };
+        c.width(code).unwrap_or_else(|| match self.target(code) {
+            Some((i, gid)) => self.face_at(i).map_or(0.5, |f| match f {
+                Face::Sfnt(f) => f.advance(gid) / f.units_per_em().max(1) as f32,
+                Face::Type1(_) => 0.5,
+            }),
+            None => 0.5,
         })
     }
 
-    /// Anchura del codigo en espacio de texto.
-    pub fn width(&self, code: u8) -> f32 {
-        self.widths[code as usize]
+    fn face_at(&self, i: u8) -> Option<Face> {
+        match i {
+            0 => self.face.clone(),
+            i => self.fallbacks.get(i as usize - 1).cloned().map(Face::Sfnt),
+        }
     }
 
-    /// Contorno del glifo del codigo en unidades de glifo, o `None` si no hay glifo.
-    pub fn outline(&self, code: u8) -> Option<Arc<Path>> {
-        let face = self.face.as_ref()?;
-        let gid = self.gids[code as usize];
-        if gid == 0 {
-            return None;
+    /// Programa y glifo de un codigo.
+    fn target(&self, code: u64) -> Option<(u8, u16)> {
+        let gid = match &self.composite {
+            None => self.gids[code as u8 as usize],
+            Some(c) => {
+                let Face::Sfnt(face) = self.face.as_ref()? else { return None };
+                // En las incrustadas manda el CID; en las del sistema, el caracter.
+                let embedded = if self.system { None } else { c.gid(code) };
+                match embedded {
+                    Some(g) => g,
+                    None => {
+                        let ch = c.unicode(code)?;
+                        match face.glyph_index(ch) {
+                            0 => {
+                                return self.fallbacks.iter().zip(1u8..).find_map(|(f, i)| Some((i, f.glyph_index(ch))).filter(|t| t.1 != 0));
+                            }
+                            g => g,
+                        }
+                    }
+                }
+            }
+        };
+        (gid != 0).then_some((0, gid))
+    }
+
+    /// Contorno de un codigo y los pasos que ha costado trazarlo (0 si ya estaba).
+    pub(crate) fn glyph(&self, code: u64) -> (Option<Arc<Path>>, u64) {
+        let Some(key) = self.target(code) else { return (None, 0) };
+        if let Some(p) = self.paths.borrow().get(&key) {
+            return (p.clone(), 0);
         }
-        if let Some(p) = self.paths.borrow().get(&gid) {
-            return p.clone();
+        if self.paths.borrow().len() >= MAX_FONT_GLYPHS {
+            return (None, 0);
         }
         let mut sink = PathSink(Path::new());
-        let p = (face.outline(gid, &mut sink) && !sink.0.is_empty()).then(|| Arc::new(sink.0));
-        // Como mucho 256 contornos: los codigos de una fuente simple son de un byte. Las fuentes
-        // de dos bytes (F4) necesitaran tope.
-        self.paths.borrow_mut().insert(gid, p.clone());
-        p
+        let mut work = 0;
+        let drawn = match self.face_at(key.0) {
+            Some(Face::Sfnt(f)) => f.outline(key.1, &mut sink),
+            Some(Face::Type1(f)) => {
+                let (width, ops) = f.outline(key.1, &mut sink);
+                work = ops * 2;
+                width.is_some()
+            }
+            None => false,
+        };
+        let mut path = sink.0;
+        // Las reservas pasan a las unidades de la letra principal.
+        if key.0 > 0
+            && let (Some(Face::Sfnt(a)), Some(Face::Sfnt(b))) = (&self.face, self.face_at(key.0))
+        {
+            let k = a.units_per_em().max(1) as f32 / b.units_per_em().max(1) as f32;
+            for p in &mut path.points {
+                p.x *= k;
+                p.y *= k;
+            }
+        }
+        let p = (drawn && !path.is_empty()).then(|| Arc::new(path));
+        work += if p.is_some() { BUILD_STEPS } else { EMPTY_BUILD_STEPS };
+        let points = self.cached_points.get() + p.as_ref().map_or(0, |p| p.points.len());
+        if points <= MAX_CACHED_POINTS {
+            self.cached_points.set(points);
+            self.paths.borrow_mut().insert(key, p.clone());
+        }
+        (p, work)
     }
 
     /// True si la fuente tiene algun programa con el que pintar.
     pub fn has_face(&self) -> bool {
         self.face.is_some()
     }
+}
+
+/// El `ToUnicode` de una fuente simple sustituida.
+fn composite_cmap(doc: &Document, s: &crate::object::Stream) -> Result<CMap, Error> {
+    let bytes = match doc.stream_bytes(s) {
+        Ok(b) => b,
+        Err(Error::Limit(m)) => return Err(Error::Limit(m)),
+        Err(_) => Default::default(),
+    };
+    let bytes = &bytes[..bytes.len().min(1 << 20)];
+    doc.budget().steps(1 + bytes.len() as u64 / 2)?;
+    Ok(CMap::parse(bytes, doc.limits()))
 }
 
 struct PathSink(Path);

@@ -239,6 +239,8 @@ pub struct CffInfo {
     pub cid: bool,
     pub matrix: [f64; 6],
     by_name: HashMap<Vec<u8>, u16>,
+    /// En los CFF por CID, el glifo de cada CID.
+    by_cid: HashMap<u16, u16>,
     /// Trabajo del analisis: glifos recorridos y bytes de los nombres copiados (lo cobra quien
     /// carga la fuente).
     pub work: u64,
@@ -250,10 +252,19 @@ impl CffInfo {
     pub fn glyph(&self, name: &[u8]) -> Option<u16> {
         self.by_name.get(name).copied()
     }
+
+    /// Glifo de un CID (0 = ninguno).
+    pub(crate) fn cid_glyph(&self, cid: u32) -> u16 {
+        u16::try_from(cid).ok().and_then(|c| self.by_cid.get(&c)).copied().unwrap_or(0)
+    }
 }
 
 fn sid_name<'a>(d: &'a [u8], strings: &Index, sid: usize) -> Option<&'a [u8]> {
     if sid < names::CFF_STRINGS.len() { Some(names::CFF_STRINGS[sid].as_bytes()) } else { strings.get(d, sid - names::CFF_STRINGS.len()) }
+}
+
+fn font_matrix(a: &[f64]) -> Option<[f64; 6]> {
+    <[f64; 6]>::try_from(a).ok().filter(|m| m.iter().all(|v| v.is_finite()))
 }
 
 /// Lee la informacion de un CFF (el primer tipo de letra del conjunto).
@@ -265,15 +276,40 @@ pub fn cff_info(d: &[u8]) -> Option<CffInfo> {
     let top = tops.get(d, 0)?;
     let (mut charset, mut encoding, mut charstrings) = (0usize, 0usize, None);
     let mut cid = false;
-    let mut matrix = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
+    let (mut matrix, mut fd_array) = (None, None);
     parse_dict(top, &mut |op, a| match op {
         15 => charset = a.first().map_or(0, |&v| v.max(0.0) as usize),
         16 => encoding = a.first().map_or(0, |&v| v.max(0.0) as usize),
         17 => charstrings = a.first().map(|&v| v.max(0.0) as usize),
         1230 => cid = true,
-        1207 if a.len() == 6 && a.iter().all(|v| v.is_finite()) => matrix.copy_from_slice(a),
+        1207 => matrix = font_matrix(a),
+        1236 => fd_array = a.first().map(|&v| v.max(0.0) as usize),
         _ => {}
     })?;
+    // En los CFF por CID la matriz puede estar en los diccionarios de `FDArray` (se usa la del
+    // primero) y se compone con la de arriba.
+    if let Some(at) = fd_array.filter(|_| cid)
+        && let Some(fd) = Index::parse(d, at).and_then(|i| i.get(d, 0))
+    {
+        let mut inner = None;
+        parse_dict(fd, &mut |op, a| {
+            if op == 1207 {
+                inner = font_matrix(a);
+            }
+        })?;
+        matrix = match (inner, matrix) {
+            (Some(a), Some(b)) => Some([
+                a[0] * b[0] + a[1] * b[2],
+                a[0] * b[1] + a[1] * b[3],
+                a[2] * b[0] + a[3] * b[2],
+                a[2] * b[1] + a[3] * b[3],
+                a[4] * b[0] + a[5] * b[2] + b[4],
+                a[4] * b[1] + a[5] * b[3] + b[5],
+            ]),
+            (a, b) => a.or(b),
+        };
+    }
+    let matrix = matrix.unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]);
     let cs = Index::parse(d, charstrings?)?;
     let n = cs.len().min(u16::MAX as usize);
     let mut info = CffInfo { glyphs: n as u16, cid, matrix, ..Default::default() };
@@ -314,7 +350,12 @@ pub fn cff_info(d: &[u8]) -> Option<CffInfo> {
             }
         }
     }
-    if !cid {
+    if cid {
+        for (g, &c) in sids.iter().enumerate() {
+            info.work += 1;
+            info.by_cid.entry(c as u16).or_insert(g as u16);
+        }
+    } else {
         // Cada SID se mira una vez: muchos glifos con la misma cadena larga no copian ni
         // resumen la cadena cada vez (el trabajo queda en lo que ocupan las cadenas).
         let mut seen = std::collections::HashSet::with_capacity(n.min(4096));
