@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/escaparate/wall-dark.png">
-    <img src="docs/escaparate/wall-light.png" width="100%" alt="Un muro de 157 piedras, una por cada crate de Sillar, bajo el título: un navegador web escrito desde cero en Rust">
+    <img src="docs/escaparate/wall-light.png" width="100%" alt="Un muro de 158 piedras, una por cada crate de Sillar, bajo el título: un navegador web escrito desde cero en Rust">
   </picture>
 </p>
 
-**Sillar es un navegador web completo escrito desde cero en Rust: 951.214 líneas, 157 crates propios y ninguno
+**Sillar es un navegador web completo escrito desde cero en Rust: 955.568 líneas, 158 crates propios y ninguno
 de terceros. Abre Google Maps, VS Code, Photopea y YouTube en 4K, y con cuatro pestañas gasta menos de la mitad de memoria
 que Chrome.**
 
@@ -26,7 +26,7 @@ Descomprime y abre `sillar.exe`: un solo archivo, sin instalar nada. O usa el in
 ## No es Chromium por dentro
 
 HTML, CSS, maquetación, JavaScript, WebAssembly, red, letras, imágenes, códecs, PDF, gráficos e interfaz: todo el código
-está en este repositorio. `Cargo.lock` tiene 157 paquetes y los 157 son nuestros.
+está en este repositorio. `Cargo.lock` tiene 158 paquetes y los 158 son nuestros.
 
 | | |
 |---|---|
@@ -55,22 +55,33 @@ Los dos en el mismo PC (i5-12600KF) y sin nada más en marcha. Chrome es la vers
 
 | Windows, memoria privada | Sillar | Chrome |
 |---|---:|---:|
-| Una página de texto | **82 MiB** | 246 MiB |
-| Cuatro pestañas | **138 MiB** | 320 MiB |
+| Una página de texto | **82 MiB** | 245 MiB |
+| Cuatro pestañas | **138 MiB** | 326 MiB |
 
 | Linux, sin ventana | Sillar | Chrome | chrome-headless-shell |
 |---|---:|---:|---:|
-| Abrir una página pequeña, sacar su HTML y cerrar | 122 ms | 211 ms | **85 ms** |
-| Lo mismo, una página de 20.000 elementos en PNG | 269 ms | 382 ms | **234 ms** |
-| Memoria máxima en esa página | **101 MiB** | 484 MiB | 297 MiB |
-| 200 páginas seguidas | 8,4 s | 3,0 s | **2,0 s** |
-| JavaScript: ordenar 200.000 números | **31 ms** | 52 ms | 50 ms |
-| JavaScript: crear muchos objetos | 227 ms | 13 ms | **12 ms** |
-| JavaScript: llamadas recursivas | 42 ms | **3 ms** | **3 ms** |
-| Tamaño instalado | **38 MiB** | 413 MiB | 281 MiB |
+| Abrir una página pequeña, sacar su HTML y cerrar | **78 ms** | 223 ms | 98 ms |
+| Lo mismo, una página de 20.000 elementos en PNG | **224 ms** | 396 ms | 230 ms |
+| Memoria máxima en esa página | **101 MiB** | 485 MiB | 296 MiB |
+| 200 páginas seguidas | 4,0 s | 2,9 s | **2,0 s** |
+| Tamaño instalado | **39 MiB** | 413 MiB | 281 MiB |
 
-Gastamos menos memoria y disco, y perdemos con claridad en JavaScript: de las ocho pruebas, Chrome gana siete.
-En Windows, Chrome iba sin ventana y sin sus extensiones internas, que es lo más ligero que da.
+JavaScript es donde perdemos. Sillar lo interpreta y no tiene JIT, el compilador que hace tan rápido a Chrome. Con el JIT
+de Chrome apagado ganamos cinco de las ocho pruebas; tal como lo usas tú, Chrome gana siete:
+
+| JavaScript | Sillar | Chrome sin JIT | Chrome |
+|---|---:|---:|---:|
+| Llamadas recursivas | 20,8 ms | **18,2 ms** | 2,7 ms |
+| Criba de primos en una matriz tipada | **91 ms** | 109 ms | 15 ms |
+| Ordenar 200.000 números | **25 ms** | 90 ms | 50 ms |
+| Textos y expresiones regulares | **11,7 ms** | 15,9 ms | 9,7 ms |
+| Crear muchos objetos | 96 ms | **59 ms** | 12 ms |
+| JSON, ida y vuelta | 18,1 ms | **13,7 ms** | 12,4 ms |
+| `Map` con claves de texto | **37 ms** | 43 ms | 27 ms |
+| Bucle de coma flotante | **23 ms** | 42 ms | 3,4 ms |
+
+En Windows, Chrome iba sin ventana y sin sus extensiones internas, que es lo más ligero que da. En la tabla de JavaScript
+es `chrome-headless-shell`, sin JIT (`--jitless`) y con él.
 
 Cómo se han medido las cifras de Linux y cómo repetirlas: [bench/](bench/).
 
@@ -91,7 +102,7 @@ Cómo se han medido las cifras de Linux y cómo repetirlas: [bench/](bench/).
 ## Quién lo escribe
 
 Una persona marca los objetivos y las normas, y decide qué se publica. Los agentes de IA escriben el código y las
-pruebas. En dos semanas: 2.349 commits, 8.556 pruebas propias y 156 millones de tokens, unos 11.500 $ a precio de API.
+pruebas. En dos semanas: 2.384 commits, 8.601 pruebas propias y 158 millones de tokens, unos 11.700 $ a precio de API.
 
 ## Compilarlo
 

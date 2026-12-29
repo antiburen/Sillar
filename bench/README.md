@@ -20,6 +20,8 @@ arguments with `{bin}`, `{url}`, `{out}`, `{home}`, `{width}` and `{height}`.
 | `tests` | restricts the engine to these tests |
 | `feature_retry` | extra arguments to try when a feature check fails; the table says so |
 
+Chrome without its JIT is another entry of `engines.json`: the same program with `--js-flags=--jitless` in its commands.
+
 ## Method
 
 - One discarded warm-up, then `--reps` timed rounds (15), then `--memory-reps` memory rounds (10).

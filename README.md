@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/escaparate/wall-dark.png">
-    <img src="docs/escaparate/wall-light.png" width="100%" alt="A wall of 157 stones, one for each of Sillar's crates, under the title: a web browser written from scratch in Rust">
+    <img src="docs/escaparate/wall-light.png" width="100%" alt="A wall of 158 stones, one for each of Sillar's crates, under the title: a web browser written from scratch in Rust">
   </picture>
 </p>
 
-**Sillar is a complete web browser written from scratch in Rust: 951,214 lines, 157 crates of our own and not a single
+**Sillar is a complete web browser written from scratch in Rust: 955,568 lines, 158 crates of our own and not a single
 third-party one. It opens Google Maps, VS Code, Photopea and YouTube in 4K, and with four tabs open it uses less than
 half the memory Chrome does.**
 
@@ -26,7 +26,7 @@ Unzip it and run `sillar.exe`: one file, nothing to install. Or use the installe
 ## Not a Chromium shell
 
 HTML, CSS, layout, JavaScript, WebAssembly, networking, fonts, images, codecs, PDF, graphics and the interface: every
-line is in this repository. `Cargo.lock` lists 157 packages, and all 157 are ours.
+line is in this repository. `Cargo.lock` lists 158 packages, and all 158 are ours.
 
 | | |
 |---|---|
@@ -55,22 +55,33 @@ Both on the same PC (i5-12600KF), with nothing else running. Chrome is version 1
 
 | Windows, private memory | Sillar | Chrome |
 |---|---:|---:|
-| One text page | **82 MiB** | 246 MiB |
-| Four tabs | **138 MiB** | 320 MiB |
+| One text page | **82 MiB** | 245 MiB |
+| Four tabs | **138 MiB** | 326 MiB |
 
 | Linux, without a window | Sillar | Chrome | chrome-headless-shell |
 |---|---:|---:|---:|
-| Open a small page, print its HTML, exit | 122 ms | 211 ms | **85 ms** |
-| Same, a page of 20,000 elements as a PNG | 269 ms | 382 ms | **234 ms** |
-| Peak memory on that page | **101 MiB** | 484 MiB | 297 MiB |
-| 200 pages one after another | 8.4 s | 3.0 s | **2.0 s** |
-| JavaScript: sort 200,000 numbers | **31 ms** | 52 ms | 50 ms |
-| JavaScript: allocate many objects | 227 ms | 13 ms | **12 ms** |
-| JavaScript: recursive calls | 42 ms | **3 ms** | **3 ms** |
-| Installed size | **38 MiB** | 413 MiB | 281 MiB |
+| Open a small page, print its HTML, exit | **78 ms** | 223 ms | 98 ms |
+| Same, a page of 20,000 elements as a PNG | **224 ms** | 396 ms | 230 ms |
+| Peak memory on that page | **101 MiB** | 485 MiB | 296 MiB |
+| 200 pages one after another | 4.0 s | 2.9 s | **2.0 s** |
+| Installed size | **39 MiB** | 413 MiB | 281 MiB |
 
-We use less memory and disk, and lose clearly in JavaScript: of the eight tests, Chrome wins seven.
-On Windows, Chrome ran headless and without its built-in extensions, which is the lightest it gets.
+JavaScript is where we lose. Sillar interprets it and has no JIT, the compiler that makes Chrome so fast. With Chrome's
+JIT switched off we win five of the eight tests; the way you actually use it, Chrome wins seven:
+
+| JavaScript | Sillar | Chrome without JIT | Chrome |
+|---|---:|---:|---:|
+| Recursive calls | 20.8 ms | **18.2 ms** | 2.7 ms |
+| Sieve of primes on a typed array | **91 ms** | 109 ms | 15 ms |
+| Sort 200,000 numbers | **25 ms** | 90 ms | 50 ms |
+| Text and regular expressions | **11.7 ms** | 15.9 ms | 9.7 ms |
+| Allocate many objects | 96 ms | **59 ms** | 12 ms |
+| JSON, there and back | 18.1 ms | **13.7 ms** | 12.4 ms |
+| `Map` with text keys | **37 ms** | 43 ms | 27 ms |
+| Floating-point loop | **23 ms** | 42 ms | 3.4 ms |
+
+On Windows, Chrome ran headless and without its built-in extensions, which is the lightest it gets. In the JavaScript
+table it is `chrome-headless-shell`, without its JIT (`--jitless`) and with it.
 
 How the Linux figures were measured, and how to repeat them: [bench/](bench/).
 
@@ -91,7 +102,7 @@ Found a site that breaks? [Tell us which one](https://github.com/sillar-dev/Sill
 ## Who writes it
 
 One person sets the goals and the rules, and decides what is published. AI agents write the code and the tests. In two
-weeks: 2,349 commits, 8,556 tests of our own and 156 million tokens, about $11,500 at API list prices.
+weeks: 2,384 commits, 8,601 tests of our own and 158 million tokens, about $11,700 at API list prices.
 
 ## Build it
 
