@@ -462,8 +462,8 @@ limits: const MAX_CONSOLE_TEXT: usize
 limits: const MAX_COOKIE_LINE: usize
 limits: const MAX_COOKIE_STRING: usize
 limits: const MAX_COORD_NAME: usize
+limits: const MAX_CSP_BYTES: usize
 limits: const MAX_CSP_LISTS: usize
-limits: const MAX_CSP_SOURCE: usize
 limits: const MAX_CSP_SOURCES: usize
 limits: const MAX_DAMAGE_RECTS: usize
 limits: const MAX_DATA_CHUNK: usize

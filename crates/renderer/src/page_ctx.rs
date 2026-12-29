@@ -599,5 +599,13 @@ fn csp_within_limits(lists: Vec<Vec<String>>) -> Vec<Vec<String>> {
     if lists.len() > limits::MAX_CSP_LISTS {
         return vec![Vec::new()];
     }
-    lists.into_iter().map(|l| l.into_iter().filter(|s| !s.is_empty() && s.len() <= limits::MAX_CSP_SOURCE).take(limits::MAX_CSP_SOURCES).collect()).collect()
+    let (mut sources, mut bytes) = (limits::MAX_CSP_SOURCES, limits::MAX_CSP_BYTES);
+    let mut fits = |s: &String| {
+        let fits = !s.is_empty() && sources > 0 && s.len() <= bytes;
+        if fits {
+            (sources, bytes) = (sources - 1, bytes - s.len());
+        }
+        fits
+    };
+    lists.into_iter().map(|l| l.into_iter().filter(|s| fits(s)).collect()).collect()
 }

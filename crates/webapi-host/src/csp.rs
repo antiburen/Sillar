@@ -433,8 +433,6 @@ pub const DENY_ALL: &str = "default-src 'none'; base-uri 'none'; form-action 'no
 /// Politicas, fuentes por politica y longitud de fuente que caben en una peticion al
 /// integrador (los topes del mensaje).
 const MAX_LISTS: usize = 8;
-const MAX_SOURCES: usize = 64;
-const MAX_SOURCE: usize = 256;
 
 /// Politicas de las cabeceras de una respuesta (`Content-Security-Policy` y la de solo aviso),
 /// como las de un worker de red. Con mas de las que caben, una que lo niega todo.
@@ -472,15 +470,14 @@ pub fn blocked_origin(blocked: &str) -> Option<Url> {
 }
 
 /// Las listas que da `pick` de cada politica que bloquea (las de solo aviso no se mandan: el
-/// integrador no debe bloquear con ellas), dentro de los topes del mensaje. Quitar fuentes (o
-/// las demasiado largas) solo hace una lista mas estricta; con mas politicas de las que caben,
-/// una lista vacia, que lo niega todo (recortar politicas quitaria restricciones).
+/// integrador no debe bloquear con ellas), enteras. Con mas politicas de las que caben en el
+/// mensaje, una lista vacia, que lo niega todo (recortar politicas quitaria restricciones).
 pub fn enforced_lists<'a>(policies: &'a [Policy], pick: impl FnMut(&'a Policy) -> Option<&'a [String]>) -> Vec<Vec<String>> {
     let lists: Vec<&[String]> = policies.iter().filter(|p| p.disposition == Disposition::Enforce).filter_map(pick).collect();
     if lists.len() > MAX_LISTS {
         return vec![Vec::new()];
     }
-    lists.into_iter().map(|l| l.iter().filter(|s| !s.is_empty() && s.len() <= MAX_SOURCE).take(MAX_SOURCES).cloned().collect()).collect()
+    lists.into_iter().map(<[String]>::to_vec).collect()
 }
 
 /// La politica que bloquea a la que se atribuye una redireccion negada a `url` (un origen): la
@@ -588,5 +585,13 @@ mod tests {
         assert!(!ps[1].allows_eval());
         assert!(!ps[1].allows_wasm());
         assert_eq!(Policy::parse_report_only_list("img-src *,").len(), 1);
+    }
+
+    /// Las listas salen enteras: una fuente que falta es algo permitido que se niega.
+    #[test]
+    fn long_lists_are_kept_whole() {
+        let sources: Vec<String> = (0..300).map(|i| format!("*.host{i}.example")).collect();
+        let ps = Policy::parse_list(&format!("img-src {}", sources.join(" ")));
+        assert_eq!(enforced_lists(&ps, |p| p.effective(IMG)), [sources]);
     }
 }

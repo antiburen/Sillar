@@ -51,12 +51,12 @@ pub const EXIT_UNREADABLE: u32 = 0x80;
 
 /// Limites semanticos de los mensajes.
 pub mod limits {
-    /// `connect-src` que el renderer manda con una peticion: politicas, fuentes por politica y
-    /// longitud de cada fuente. Lo que pase de ahi el renderer lo acota antes (menos fuentes es
-    /// mas estricto).
+    /// Listas de la CSP que el renderer manda con una peticion: politicas, y fuentes y bytes entre
+    /// todas. Hay webs con mas de cien fuentes: sobra para lo que cabe en unas cabeceras. Lo que pase
+    /// de ahi el renderer lo quita antes, y lo quitado se niega.
     pub const MAX_CSP_LISTS: usize = 8;
-    pub const MAX_CSP_SOURCES: usize = 64;
-    pub const MAX_CSP_SOURCE: usize = 256;
+    pub const MAX_CSP_SOURCES: usize = 16 << 10;
+    pub const MAX_CSP_BYTES: usize = 256 << 10;
     /// Escrituras de cookies y almacenamiento que el navegador acepta aun de un documento recien
     /// retirado (las de sus oyentes de `pagehide` y `unload` y las que tenia en cola).
     pub const MAX_RETIRED_WRITES: usize = 256;
@@ -94,7 +94,8 @@ pub mod limits {
     /// Tiempo maximo de una peticion en Resource Timing (decimas de ms): una hora.
     pub const MAX_TIMING: u32 = 36_000_000;
     pub const MAX_HEADER_NAME: usize = 256;
-    pub const MAX_HEADER_VALUE: usize = 8192;
+    /// Hay webs con una `Content-Security-Policy` de mas de 10 KB.
+    pub const MAX_HEADER_VALUE: usize = 64 << 10;
     /// Politica `Content-Security-Policy` de un `<meta>`.
     pub const MAX_META_CSP: usize = 64 << 10;
     /// Elementos de un arrastre, bytes de cada tipo y de todos los datos.
@@ -145,8 +146,7 @@ pub mod limits {
     /// Codigo de una orden `js` del modo de prueba.
     pub const MAX_TEST_CODE: usize = 64 << 10;
     /// Con este codigo (un comentario) no se evalua nada: contesta en cuantos milisegundos tienen
-    /// trabajo los scripts del documento, `none`, o `rest` si ademas no tienen nada pedido que les
-    /// pueda llegar.
+    /// trabajo los scripts del documento, o `none`; `busy` si tienen algo pedido que les puede llegar.
     pub const NEXT_TASK: &str = "//next-task";
     /// Texto de una entrada. Una composicion de Windows llega a 8192 unidades UTF-16 (dictado), que
     /// son hasta 24576 bytes.

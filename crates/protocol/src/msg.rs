@@ -835,10 +835,9 @@ fn check_fs_answer(answer: &FsAnswer) -> Result<(), DecodeError> {
 /// Listas de la CSP de una peticion, dentro de los topes.
 fn check_csp(lists: &[Vec<String>]) -> Result<(), DecodeError> {
     check(lists.len() <= limits::MAX_CSP_LISTS, "politicas")?;
-    for l in lists {
-        check(l.len() <= limits::MAX_CSP_SOURCES && l.iter().all(|s| !s.is_empty() && s.len() <= limits::MAX_CSP_SOURCE), "fuentes de la CSP")?;
-    }
-    Ok(())
+    let all = || lists.iter().flatten();
+    let fits = all().count() <= limits::MAX_CSP_SOURCES && all().map(String::len).sum::<usize>() <= limits::MAX_CSP_BYTES;
+    check(fits && all().all(|s| !s.is_empty()), "fuentes de la CSP")
 }
 
 fn check_size(width: u32, height: u32, scale: f32) -> Result<(), DecodeError> {

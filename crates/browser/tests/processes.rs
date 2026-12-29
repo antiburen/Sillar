@@ -112,7 +112,10 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                     return;
                 }
                 // Documento con su CSP en la cabecera, que el navegador conoce.
+                let long = |d: &str| format!("{d} {}'self'", (0..300).map(|i| format!("*.host{i}.example ")).collect::<String>());
+                let long = format!("Content-Security-Policy: {}; {}\r\n", long("connect-src"), long("img-src"));
                 let csp = match path.as_str() {
+                    "/csp-larga" => &long,
                     "/csp" => "Content-Security-Policy: connect-src 'self'; img-src 'self'\r\n",
                     "/csp-ro" => "Content-Security-Policy-Report-Only: connect-src 'self'\r\n",
                     "/csp-form" => "Content-Security-Policy: form-action 'self'\r\n",
@@ -162,6 +165,7 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                         "text/html; charset=utf-8",
                         b"<html><head><title>Prueba local</title></head><body>Hola Sillar desde el servidor local</body></html>".to_vec(),
                     ),
+                    "/csp-larga" => ("text/html; charset=utf-8", LONG_CSP.as_bytes().to_vec()),
                     "/ocupada" => ("text/html; charset=utf-8", BUSY.as_bytes().to_vec()),
                     // Un documento HTML de verdad: ORB lo bloquea. (Un texto sin marcas servido como
                     // HTML pasaria, como en Chrome: riesgo aceptado en docs/estado/net.md.)
@@ -185,6 +189,12 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
     });
     (port, log)
 }
+
+/// Pide lo suyo, que su CSP permite con la ultima de sus fuentes, y algo que no permite.
+const LONG_CSP: &str = "<!doctype html><script>
+const asked = [fetch('/dato.txt').then(r => r.text()), fetch('/redir?a=/dato.txt').then(r => r.text()), fetch('http://otro.example/').catch(e => 'negada')];
+Promise.all(asked).then(r => document.title = r.join(), e => document.title = 'csp ' + e);
+</script>";
 
 /// Un worker pide memoria de WebAssembly por encima de la libre mientras el hilo principal no suelta
 /// el control, y luego el principal pide mas.
@@ -2501,6 +2511,18 @@ fn connect_src_blocks_redirects_before_connecting() {
     assert!(said.contains(&format!("negadas 1:{origin},2:{origin},3:{origin} fin 4")), "{said}");
     assert!(target_log.lock().unwrap().is_empty(), "el destino negado recibio: {:?}", target_log.lock().unwrap());
     assert!(p.violations.is_empty(), "{:?}", p.violations);
+    p.close_page(page);
+}
+
+/// Una CSP con cientos de fuentes, como las de algunas webs grandes, vale entera.
+#[test]
+fn a_policy_with_hundreds_of_sources_is_kept_whole() {
+    let (port, _) = server();
+    let mut p = processes("engine_child_entry", vec![]);
+    let (page, _) = load(&mut p, &net(), &format!("http://127.0.0.1:{port}/csp-larga"));
+    let done = titled("dato publico,dato publico,negada");
+    let ev = pump_until(&mut p, Duration::from_secs(20), &done);
+    assert!(ev.iter().any(&done), "{ev:?} {:?} {:?}", p.violations, p.console(page));
     p.close_page(page);
 }
 

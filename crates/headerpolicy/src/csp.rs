@@ -261,11 +261,11 @@ mod tests {
         assert!(!allowed(&lists(&c, Destination::Image, Vec::new()), &u("https://a.test/i"), &own));
     }
 
-    /// Una CSP que no cabe en la cabecera que recibe el renderer (9 KB, o pasado el tope de
+    /// Una CSP que no cabe en la cabecera que recibe el renderer (demasiado larga, o pasado el tope de
     /// cabeceras) llega como una que lo niega todo, no desaparece.
     #[test]
     fn renderer_never_loses_a_csp() {
-        let long = "script-src 'self' ".to_string() + &"https://x.test ".repeat(9 * 1024 / 15);
+        let long = "script-src 'self' ".to_string() + &"https://x.test ".repeat(limits::MAX_HEADER_VALUE / 15);
         assert!(long.len() > limits::MAX_HEADER_VALUE);
         let got = renderer_headers([("Content-Type", "text/html"), ("Content-Security-Policy", long.as_str()), ("Set-Cookie", "a=1")].into_iter());
         assert_eq!(got, [("Content-Type".to_string(), "text/html".to_string()), ("content-security-policy".to_string(), DENY_ALL.to_string())]);
