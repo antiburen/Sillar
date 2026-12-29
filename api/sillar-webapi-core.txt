@@ -14,14 +14,14 @@ Child:: fn refer(&self, referrer: &mut sillar_webapi_host::host::Referrer)
 Child:: fn script_from(&self, head: &ResponseHead)
 Child:: fn send(&self, m: Up)
 Classes:: fn get(&self, name: &str) -> ClassId
-Cls:: fn accessor(mut self, name: &str, g: impl Hf, s: impl Hf) -> Self
+Cls:: fn accessor(mut self, name: impl Into<Cow<'static, str>>, g: impl Hf, s: impl Hf) -> Self
 Cls:: fn ctor(mut self, f: impl Hf) -> Self
 Cls:: fn finalizer(mut self, f: impl FnMut(u64) + 'static) -> Self
-Cls:: fn getter(mut self, name: &str, f: impl Hf) -> Self
+Cls:: fn getter(mut self, name: impl Into<Cow<'static, str>>, f: impl Hf) -> Self
 Cls:: fn indexed(mut self, get: impl Fn(&Cx, &mut Runtime, u64, u32) -> Result<Option<Value>, Value> + 'static, len: impl Fn(&Cx, &mut Runtime, u64) -> u32 + 'static) -> Self
 Cls:: fn indexed_setter(mut self, f: impl Fn(&Cx, &mut Runtime, u64, u32, Value) -> Result<bool, Value> + 'static) -> Self
 Cls:: fn legacy_caller(mut self, f: impl Hf) -> Self
-Cls:: fn method(mut self, name: &str, arity: u32, f: impl Hf) -> Self
+Cls:: fn method(mut self, name: impl Into<Cow<'static, str>>, arity: u32, f: impl Hf) -> Self
 Cls:: fn movable(mut self) -> Self
 Cls:: fn named_as_data(mut self) -> Self
 Cls:: fn named_deleter(mut self, f: impl Fn(&Cx, &mut Runtime, u64, &str) -> Result<bool, Value> + 'static) -> Self
@@ -35,7 +35,7 @@ Cls:: fn obj(self, rt: &mut Runtime, reg: &mut Reg) -> ClassId
 Cls:: fn own_indices(mut self) -> Self
 Cls:: fn parent(mut self, p: ClassId) -> Self
 Cls:: fn plain(self, rt: &mut Runtime, reg: &mut Reg) -> ClassId
-Cls:: fn static_method(mut self, name: &str, arity: u32, f: impl Hf) -> Self
+Cls:: fn static_method(mut self, name: impl Into<Cow<'static, str>>, arity: u32, f: impl Hf) -> Self
 Cls:: fn unbranded(mut self) -> Self
 Cls:: fn unforgeable_accessor(mut self, name: &str, g: impl Hf, s: impl Hf) -> Self
 Cls:: fn unforgeable_getter(mut self, name: &str, f: impl Hf) -> Self

@@ -639,3 +639,10 @@ fn the_newest_of_two_versions_of_a_font_wins() {
         assert_eq!(order[db.face(id).unwrap().file as usize], expected, "{order:?}");
     }
 }
+
+/// Con muchos archivos se indexan en varios hilos: las caras salen igual, en el orden de los archivos.
+#[test]
+fn many_files_are_indexed_in_file_order() {
+    let db = FontDb::index(Arc::new(Files((0..100u32).map(|i| versioned_font(i << 16, true)).collect())), 1 << 20);
+    assert_eq!(db.faces().iter().map(|f| f.file).collect::<Vec<_>>(), (0..100).collect::<Vec<_>>());
+}

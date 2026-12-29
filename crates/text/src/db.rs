@@ -13,6 +13,7 @@ use crate::system::{self, PREFERENCES, SystemFace};
 use crate::unicode::{self, Script};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Maximo de archivos indexados.
@@ -31,12 +32,19 @@ const MIN_INDEXED_FACES: usize = 5;
 /// indexan.
 const MAX_COMPOSITE_ENTRIES: usize = 1 << 18;
 
+/// Lee un rango de un archivo ya elegido (ver [`FontSource::reader`]).
+pub type Reader<'a> = dyn FnMut(u64, usize) -> Option<Vec<u8>> + 'a;
+
 /// Origen de bytes de fuentes.
 pub trait FontSource: Send + Sync {
     /// Numero de archivos disponibles.
     fn file_count(&self) -> u32;
     /// Lee un rango (para indexar). Puede devolver menos bytes al final del archivo.
     fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec<u8>>;
+    /// Las lecturas seguidas de un archivo (lo que pide indexarlo), que asi puede abrirse una sola vez.
+    fn reader(&self, file: u32) -> Box<Reader<'_>> {
+        Box::new(move |offset, len| self.read(file, offset, len))
+    }
     /// Carga el archivo completo.
     fn load(&self, file: u32) -> Option<FontBytes>;
     /// Nombre descriptivo (solo diagnostico).
@@ -94,12 +102,12 @@ impl FontSource for DirSource {
         self.files.len() as u32
     }
     fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec<u8>> {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut f = std::fs::File::open(self.files.get(file as usize)?).ok()?;
-        f.seek(SeekFrom::Start(offset)).ok()?;
-        let mut v = Vec::with_capacity(len.min(1 << 20));
-        f.take(len as u64).read_to_end(&mut v).ok()?;
-        Some(v)
+        read_range(&mut std::fs::File::open(self.files.get(file as usize)?).ok()?, offset, len)
+    }
+    fn reader(&self, file: u32) -> Box<Reader<'_>> {
+        // Abrir es lo caro (cientos de archivos al arrancar).
+        let mut open = self.files.get(file as usize).and_then(|p| std::fs::File::open(p).ok());
+        Box::new(move |offset, len| read_range(open.as_mut()?, offset, len))
     }
     fn load(&self, file: u32) -> Option<FontBytes> {
         let p = self.files.get(file as usize)?;
@@ -111,6 +119,14 @@ impl FontSource for DirSource {
     fn file_name(&self, file: u32) -> String {
         self.files.get(file as usize).and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
+}
+
+fn read_range(f: &mut std::fs::File, offset: u64, len: usize) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    f.seek(SeekFrom::Start(offset)).ok()?;
+    let mut v = Vec::with_capacity(len.min(1 << 20));
+    f.take(len as u64).read_to_end(&mut v).ok()?;
+    Some(v)
 }
 
 /// Por su extension.
@@ -371,20 +387,20 @@ impl FontQuery {
 }
 
 /// Lee solo directorio y tablas pequenas de una cara.
-fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &mut Vec<(FaceInfo, u32)>) -> Option<()> {
-    let hdr = src.read(file, face_off, 12)?;
+fn index_face(read: &mut Reader<'_>, file: u32, face_off: u64, index: u32, out: &mut Vec<(FaceInfo, u32)>) -> Option<()> {
+    let hdr = read(face_off, 12)?;
     let n = u16_at(&hdr, 4)? as usize;
     if n > 512 {
         return None;
     }
-    let dir = src.read(file, face_off + 12, n * 16)?;
-    let find = |tag: &[u8; 4], max: usize| -> Option<Vec<u8>> {
+    let dir = read(face_off + 12, n * 16)?;
+    let mut find = |tag: &[u8; 4], max: usize| -> Option<Vec<u8>> {
         for i in 0..n {
             let r = i * 16;
             if tag_at(&dir, r)?.0 == *tag {
                 let off = u32_at(&dir, r + 8)? as u64;
                 let len = (u32_at(&dir, r + 12)? as usize).min(max);
-                return src.read(file, off, len);
+                return read(off, len);
             }
         }
         None
@@ -483,23 +499,54 @@ pub fn index_file(src: &dyn FontSource, file: u32) -> Vec<FaceInfo> {
 /// Las caras de un archivo, cada una con su version.
 fn index_revised(src: &dyn FontSource, file: u32) -> Vec<(FaceInfo, u32)> {
     let mut v = Vec::new();
-    let Some(h) = src.read(file, 0, 12) else { return v };
+    let mut read = src.reader(file);
+    let Some(h) = read(0, 12) else { return v };
     match tag_at(&h, 0).map(|t| t.0) {
         Some(t) if &t == b"ttcf" => {
             let n = u32_at(&h, 8).unwrap_or(0).min(font::MAX_COLLECTION_FACES);
-            let Some(offs) = src.read(file, 12, n as usize * 4) else { return v };
+            let Some(offs) = read(12, n as usize * 4) else { return v };
             for i in 0..n {
                 if let Some(o) = u32_at(&offs, i as usize * 4) {
-                    index_face(src, file, o as u64, i, &mut v);
+                    index_face(&mut *read, file, o as u64, i, &mut v);
                 }
             }
         }
         Some([0, 1, 0, 0]) | Some([b'O', b'T', b'T', b'O']) | Some([b't', b'r', b'u', b'e']) => {
-            index_face(src, file, 0, 0, &mut v);
+            index_face(&mut *read, file, 0, 0, &mut v);
         }
         _ => {}
     }
     v
+}
+
+/// Hilos para indexar: abrir cientos de archivos es casi todo espera del sistema.
+const INDEX_THREADS: usize = 8;
+
+/// Las caras de los `count` primeros archivos, en el orden de los archivos. Con muchos, entre varios
+/// hilos, que se reparten los archivos segun acaban.
+fn index_all(src: &dyn FontSource, count: u32) -> Vec<(FaceInfo, u32)> {
+    let next = AtomicU32::new(0);
+    let take = || {
+        let mut got = Vec::new();
+        loop {
+            let file = next.fetch_add(1, Ordering::Relaxed);
+            if file >= count {
+                return got;
+            }
+            got.push((file, index_revised(src, file)));
+        }
+    };
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let helpers = if count < 32 { 0 } else { cores.min(INDEX_THREADS) - 1 };
+    let mut files = std::thread::scope(|s| {
+        // Si alguno no arranca, los demas hacen su parte.
+        let handles: Vec<_> = (0..helpers).filter_map(|_| std::thread::Builder::new().name("sillar-fonts-index".into()).spawn_scoped(s, take).ok()).collect();
+        let mut files = take();
+        files.extend(handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))));
+        files
+    });
+    files.sort_unstable_by_key(|f| f.0);
+    files.into_iter().flat_map(|f| f.1).collect()
 }
 
 /// Entre caras iguales (familia, estilo, peso y anchura) pone delante la de version mas nueva, que asi gana el
@@ -725,10 +772,7 @@ impl FontDb {
 
     /// Indexa todos los archivos de una fuente de bytes.
     pub fn index(source: Arc<dyn FontSource>, budget_bytes: usize) -> FontDb {
-        let mut faces = Vec::new();
-        for f in 0..source.file_count().min(MAX_FILES as u32) {
-            faces.extend(index_revised(&*source, f));
-        }
+        let faces = index_all(&*source, source.file_count().min(MAX_FILES as u32));
         // En Windows manda el orden de los archivos, como hasta ahora.
         let faces = if cfg!(windows) { faces.into_iter().map(|f| f.0).collect() } else { newest_first(faces) };
         let mut db = FontDb::new(faces, source, budget_bytes);

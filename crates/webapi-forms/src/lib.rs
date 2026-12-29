@@ -2624,7 +2624,7 @@ pub(crate) fn register(cx: &std::rc::Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) ->
     .iter()
     .enumerate()
     {
-        c = c.getter(n, flag(i as u8));
+        c = c.getter(*n, flag(i as u8));
     }
     c.obj(rt, reg);
     // `Image` y `Option` como constructores con nombre.

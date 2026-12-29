@@ -141,6 +141,9 @@ prometen que `Collator` ordene con `emoji`, `eor` o `phonebk` ni que `NumberForm
   viejos. Uno retirado sigue funcionando mientras se alcance algo suyo desde fuera y el recolector lo suelta cuando no; lo que
   el anfitrión guarda de él (raíces y clases) no lo mantiene vivo.
 - Para el anfitrión, propiedades perezosas: los accesores de sus clases se crean al leerlos por primera vez, y
+  una clase puede además dejar sus miembros para cuando se construya (`ClassBuilder::deferred_members`, lo que hacen
+  todas las ligaduras: una ventana declara unas 440 clases, construye unas 80 y de las demás no crea envoltorios ni
+  interna los nombres de sus unos 2 200 miembros).
   `define_lazy_property` publica una propiedad de datos cuyo valor crea el anfitrión en la primera lectura; hasta
   entonces `in`, las claves, borrarla, asignarla o congelar el objeto no la crean.
 

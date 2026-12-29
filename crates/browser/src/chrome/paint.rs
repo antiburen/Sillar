@@ -93,6 +93,13 @@ pub(crate) const IDLE_COPY: std::time::Duration = std::time::Duration::from_mill
 const GPU_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl BrowserWindow {
+    /// Deja de pintar un fotograma que nadie va a ver: el siguiente que se pinte, entero.
+    pub(crate) fn skip_frame(&mut self) {
+        self.damage.clear();
+        self.page_damage.clear();
+        self.full_damage = true;
+    }
+
     /// Pinta lo danado y lo presenta.
     pub fn paint(&mut self, sh: &Shared) {
         if self.w == 0 || self.h == 0 {

@@ -1248,13 +1248,13 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         let uv = format!("uniform{n}uiv");
         let (u2, uv2) = (u.clone(), uv.clone());
         c = c
-            .method(&u, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Uint(n), false, &u2))
-            .method(&uv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Uint(n), true, &uv2));
+            .method(u, 1 + n as u32, move |cx, rt, call| uniform(cx, rt, call, UKind::Uint(n), false, &u2))
+            .method(uv, 2, move |cx, rt, call| uniform(cx, rt, call, UKind::Uint(n), true, &uv2));
     }
     for (cc, rr) in [(2u8, 3u8), (3, 2), (2, 4), (4, 2), (3, 4), (4, 3)] {
         let m = format!("uniformMatrix{cc}x{rr}fv");
         let m2 = m.clone();
-        c = c.method(&m, 3, move |cx, rt, call| uniform(cx, rt, call, UKind::MatCR(cc, rr), false, &m2));
+        c = c.method(m, 3, move |cx, rt, call| uniform(cx, rt, call, UKind::MatCR(cc, rr), false, &m2));
     }
     let ctx2 = c.obj(rt, reg);
     let list: Vec<(&str, u16)> = WEBGL1.iter().map(|(n, v)| (*n, *v as u16)).collect();

@@ -19,6 +19,11 @@ Uso y limites, para quien lo usa: `docs/HEADLESS.md`.
 - Carga acabada: `load`, sin peticiones de la pagina (`fetch_threads`) y sin cambios en el DOM 150 ms (120 ms tras
   pulsar o teclear), o 3 s despues de cargar. Una pagina sin scripts ni marcos acaba al cargar, y una con
   scripts, sin marcos, en 10 ms si el motor dice que no les queda nada que hacer en medio segundo (`NEXT_TASK`).
+- Quien espera no pregunta a cada rato: el hilo de la interfaz avisa cuando llega un resultado o cambia una pestana.
+- El perfil es temporal: al salir no se escribe nada en el. En Linux la ventana no se pinta hasta que la entrada lo
+  necesita (en Windows una ventana oculta ya no lo pide).
+- Como Chrome, el primer sitio se queda con el proceso del `about:blank` inicial (ver `Processes::claim_blank`): solo
+  el que no ha tenido otro documento ni nada ejecutado, ya sin paginas y del mismo perfil. Vale tambien con ventana.
 
 ## No soportado
 - WebGL (sin proceso de GPU), marcos de otro origen en `snapshot`/`read_page`/`evaluate`, documentos sin scripts

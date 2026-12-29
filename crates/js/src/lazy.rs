@@ -41,8 +41,7 @@ pub(crate) struct LazyMember {
 
 impl Runtime {
     /// Publica en el prototipo de la clase `class`, ya registrada, el accesor `name`.
-    pub(crate) fn class_accessor(&mut self, class: u32, proto: ObjId, name: &str, get: Option<HostFn>, set: Option<HostFn>, need: u32) {
-        let key = self.key(name);
+    pub(crate) fn class_accessor(&mut self, class: u32, proto: ObjId, key: PropKey, get: Option<HostFn>, set: Option<HostFn>, need: u32) {
         let shape = self.heap.obj(proto).shape;
         let free = match key {
             PropKey::Str(s) if self.heap.lookup(shape, key).is_none() => Some(s),
@@ -51,6 +50,7 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido (tapa a un metodo, o completa un accesor) se define como siempre.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
+            let name = self.member_name(key);
             let g = get.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(class, &format!("get {name}"), 0, f, need)));
             let s = set.map_or(Value::UNDEFINED, |f| Value::obj(self.member_object(class, &format!("set {name}"), 1, f, need)));
             let _ = self.define(proto, key, Desc::accessor(g, s, A_E | A_C));
@@ -65,8 +65,7 @@ impl Runtime {
 
     /// Publica en `obj` (el prototipo o el constructor de la clase `class`, ya registrada) el
     /// metodo `name`, cuya funcion se crea la primera vez que se lee.
-    pub(crate) fn class_method(&mut self, class: u32, obj: ObjId, name: &str, arity: u32, f: HostFn, need: u32) {
-        let key = self.key(name);
+    pub(crate) fn class_method(&mut self, class: u32, obj: ObjId, key: PropKey, arity: u32, f: HostFn, need: u32) {
         let shape = self.heap.obj(obj).shape;
         let free = match key {
             PropKey::Str(s) if self.heap.lookup(shape, key).is_none() => Some(s),
@@ -75,7 +74,8 @@ impl Runtime {
         let pending = self.class_ref(class).map_or(MAX_PER_CLASS, |c| c.lazy.len());
         // Un nombre repetido sustituye al anterior.
         let Some(id) = free.filter(|_| pending < MAX_PER_CLASS) else {
-            let func = self.member_object(class, name, arity, f, need);
+            let name = self.member_name(key);
+            let func = self.member_object(class, &name, arity, f, need);
             self.def(obj, key, Value::obj(func), A_WEC);
             return;
         };

@@ -414,6 +414,9 @@ pub(crate) struct RendererHost {
     hello: bool,
     pub(crate) pages: Vec<PageId>,
     pub(crate) closed_pages: HashSet<PageId>,
+    /// Solo ha tenido el `about:blank` que pone el navegador, sin nada ejecutado en el: vale tanto
+    /// como uno recien lanzado (ver [`Processes::claim_blank`]).
+    blank: bool,
     ping: Option<(u32, Instant)>,
     last_ping: Instant,
     /// Cuanto lleva sin contestar lo que se espera de el (el saludo o un Ping).
@@ -901,6 +904,7 @@ impl Processes {
                 hello: false,
                 pages: Vec::new(),
                 closed_pages: HashSet::new(),
+                blank: true,
                 watching: Default::default(),
                 ping: None,
                 last_ping: now,
@@ -932,6 +936,18 @@ impl Processes {
         Ok(id)
     }
 
+    /// Como Chrome, la primera pagina de un sitio se queda con el proceso del `about:blank` inicial,
+    /// ya sin ella, en vez de lanzar otro: nunca ha visto contenido de nadie.
+    fn claim_blank(&mut self, key: &SiteKey) -> Option<u32> {
+        let (&id, h) = self.hosts.iter_mut().find(|(_, h)| h.blank && !h.hung && h.pages.is_empty() && h.key.incognito == key.incognito)?;
+        if self.by_key.get(&h.key) == Some(&id) {
+            self.by_key.remove(&h.key);
+        }
+        (h.key, h.blank) = (key.clone(), false);
+        self.by_key.insert(key.clone(), id);
+        Some(id)
+    }
+
     /// Crea una pagina en el renderer de su sitio (lanzandolo si hace falta).
     pub fn create_page(&mut self, o: PageOptions) -> Result<PageId, String> {
         self.create_page_for(o, None)
@@ -948,7 +964,10 @@ impl Processes {
         self.watch_data_clears(&o.net);
         let host = match self.by_key.get(&o.key) {
             Some(&h) => h,
-            None => self.launch(&o.key)?,
+            None => match self.claim_blank(&o.key) {
+                Some(h) => h,
+                None => self.launch(&o.key)?,
+            },
         };
         let page = self.next_page;
         self.next_page += 1;
@@ -1081,18 +1100,21 @@ impl Processes {
 
     /// Cierre ordenado: sus peticiones con `keepalive` siguen hasta su plazo.
     fn shutdown_host(&mut self, id: u32) {
-        if let Some(h) = self.hosts.remove(&id) {
-            self.idb.set_backlog(id, 0);
-            let _ = delivery::post(&h.chan, &ToRenderer::Shutdown {});
-            if self.by_key.get(&h.key) == Some(&id) {
-                self.by_key.remove(&h.key);
-            }
-            self.media.close_host(id);
-            // Margen breve para salir por si mismo; despues el job lo termina.
-            let _ = h.process.wait(Some(Duration::from_millis(200)));
-            h.chan.close();
-            let _ = h.process.kill();
+        if let Some(h) = self.ask_to_leave(id) {
+            end_host(h, Instant::now() + LEAVE);
         }
+    }
+
+    /// Pide a un renderer que salga y lo da de baja; queda esperar a que lo haga ([`end_host`]).
+    fn ask_to_leave(&mut self, id: u32) -> Option<RendererHost> {
+        let h = self.hosts.remove(&id)?;
+        self.idb.set_backlog(id, 0);
+        let _ = delivery::post(&h.chan, &ToRenderer::Shutdown {});
+        if self.by_key.get(&h.key) == Some(&id) {
+            self.by_key.remove(&h.key);
+        }
+        self.media.close_host(id);
+        Some(h)
     }
 
     /// Termina el renderer de una pagina (y las demas paginas de ese renderer).
@@ -1424,6 +1446,9 @@ impl Processes {
         // Cualquier otro documento deja el que se creo para ella sin pagina.
         let follows = self.follows_initial_document(page);
         let adoption = self.take_adoption(page, inherited.as_ref());
+        if inherited.is_some() || head.url.as_str() != "about:blank" {
+            self.used(page);
+        }
         let doc = self.next_doc;
         self.next_doc += 1;
         let agenda = self.agenda(page);
@@ -1859,6 +1884,13 @@ impl Processes {
         self.tab_changed(page);
     }
 
+    /// El proceso de `page` ya no esta en blanco.
+    pub(crate) fn used(&mut self, page: PageId) {
+        if let Some(h) = self.pages.get(&page).and_then(|p| self.hosts.get_mut(&p.host)) {
+            h.blank = false;
+        }
+    }
+
     /// El boton de parar: la pagina y sus marcos dejan de cargar.
     pub fn stop(&mut self, page: PageId) {
         self.send_page(page, ToRenderer::Stop { page });
@@ -1868,6 +1900,7 @@ impl Processes {
     /// Orden `js` del modo de prueba: el renderer evalua `code` en el documento activo.
     pub fn test_eval(&mut self, page: PageId, code: &str) {
         if code.len() <= sillar_protocol::limits::MAX_TEST_CODE {
+            self.used(page);
             self.send_page(page, ToRenderer::TestEval { page, code: code.to_string() });
         }
     }
@@ -2007,9 +2040,10 @@ impl Processes {
         self.keepalive.close_profile(false);
         self.keepalive.close_profile(true);
         let ids: Vec<u32> = self.hosts.keys().copied().collect();
-        for id in ids {
-            self.shutdown_host(id);
-        }
+        // Primero se avisa a todos: salen a la vez, con un solo margen para el conjunto.
+        let leaving: Vec<RendererHost> = ids.into_iter().filter_map(|id| self.ask_to_leave(id)).collect();
+        let end = Instant::now() + LEAVE;
+        leaving.into_iter().for_each(|h| end_host(h, end));
         self.pages.clear();
         self.sw_shutdown();
     }
@@ -3754,6 +3788,15 @@ impl Drop for Processes {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// Margen de un renderer para salir por si mismo; despues el job lo termina.
+const LEAVE: Duration = Duration::from_millis(200);
+
+fn end_host(h: RendererHost, by: Instant) {
+    let _ = h.process.wait(Some(by.saturating_duration_since(Instant::now())));
+    h.chan.close();
+    let _ = h.process.kill();
 }
 
 /// Si a un proceso en segundo plano se le puede volver a subir la prioridad tras responder a un

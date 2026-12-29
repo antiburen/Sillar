@@ -2,6 +2,7 @@
 
 use crate::cx::{Cx, Res};
 use sillar_js::{CallInfo, ClassBuilder, ClassId, HostResult, Runtime, Value, ValueType};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -11,6 +12,19 @@ pub struct Cls {
     pub b: ClassBuilder,
     cx: Rc<Cx>,
     name: String,
+    members: Vec<Member>,
+}
+
+/// El nombre de un miembro: casi todos son literales y no piden memoria.
+type Name = Cow<'static, str>;
+
+/// Un miembro declarado. Sus envoltorios (lo que cuesta memoria) se crean al construir la clase,
+/// y la mayoria de las clases de una ventana no se construyen nunca (ver [`expand`]).
+enum Member {
+    Method(Name, u32, Native),
+    Static(Name, u32, Native),
+    Getter(Name, Native),
+    Accessor(Name, Native, Native),
 }
 
 #[doc(hidden)] // interno de sillar-webapi
@@ -24,7 +38,7 @@ type Native = Box<dyn Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult>;
 
 impl Cls {
     pub fn new(cx: &Rc<Cx>, name: &str) -> Cls {
-        Cls { b: ClassBuilder::new(name).branded(true), cx: cx.clone(), name: name.to_string() }
+        Cls { b: ClassBuilder::new(name).branded(true), cx: cx.clone(), name: name.to_string(), members: Vec::new() }
     }
     pub fn parent(mut self, p: ClassId) -> Self {
         self.b = self.b.parent(p);
@@ -44,27 +58,20 @@ impl Cls {
         self.b = self.b.branded(false);
         self
     }
-    /// Las excepciones de Chrome a la comprobacion de `this` (ver `brands`).
-    fn flag(&mut self, member: &str) {
-        let flags = crate::brands::member_flags(&self.name, member);
-        if flags != 0 {
-            self.b = std::mem::take(&mut self.b).member_flags(member, flags);
-        }
-    }
-    pub fn method(mut self, name: &str, arity: u32, f: impl Hf) -> Self {
-        self.add_method(name, arity, Box::new(f));
+    pub fn method(mut self, name: impl Into<Cow<'static, str>>, arity: u32, f: impl Hf) -> Self {
+        self.members.push(Member::Method(name.into(), arity, Box::new(f)));
         self
     }
-    pub fn static_method(mut self, name: &str, arity: u32, f: impl Hf) -> Self {
-        self.add_static_method(name, arity, Box::new(f));
+    pub fn static_method(mut self, name: impl Into<Cow<'static, str>>, arity: u32, f: impl Hf) -> Self {
+        self.members.push(Member::Static(name.into(), arity, Box::new(f)));
         self
     }
-    pub fn getter(mut self, name: &str, f: impl Hf) -> Self {
-        self.add_getter(name, Box::new(f));
+    pub fn getter(mut self, name: impl Into<Cow<'static, str>>, f: impl Hf) -> Self {
+        self.members.push(Member::Getter(name.into(), Box::new(f)));
         self
     }
-    pub fn accessor(mut self, name: &str, g: impl Hf, s: impl Hf) -> Self {
-        self.add_accessor(name, Box::new(g), Box::new(s));
+    pub fn accessor(mut self, name: impl Into<Cow<'static, str>>, g: impl Hf, s: impl Hf) -> Self {
+        self.members.push(Member::Accessor(name.into(), Box::new(g), Box::new(s)));
         self
     }
     /// Metodo `[LegacyUnforgeable]`: propio de cada objeto, no del prototipo.
@@ -107,56 +114,6 @@ impl Cls {
             }
             f(&cx, rt, call)
         });
-    }
-    /// Web IDL, "overload resolution": con menos argumentos que los obligatorios (el `length`) una
-    /// operacion de instancia no llega a correr; la que devuelve una promesa la devuelve rechazada.
-    fn require(&self, name: &str, arity: u32, f: Native) -> Native {
-        // Los objetos internos de los guiones (`Sillar...`) no son interfaces de Web IDL.
-        if arity == 0 || self.name.starts_with("Sillar") {
-            return f;
-        }
-        let promised = crate::brands::member_flags(&self.name, name) & sillar_js::RETURNS_PROMISE != 0;
-        let name = name.to_string();
-        Box::new(move |cx, rt, call| match need(cx, rt, call, arity as usize, &name) {
-            Ok(()) => f(cx, rt, call),
-            Err(e) if promised => {
-                let p = rt.create_promise();
-                rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
-                Ok(p)
-            }
-            Err(e) => Err(e),
-        })
-    }
-    fn add_method(&mut self, name: &str, arity: u32, f: Native) {
-        self.flag(name);
-        let f = self.require(name, arity, f);
-        let cx = self.cx.clone();
-        // Las que la norma deja llamar en una ventana de otro origen.
-        let open = ["focus", "blur", "close"].into_iter().find(|n| *n == name);
-        self.b = std::mem::take(&mut self.b).method(name, arity, move |rt, call| {
-            if let Some(done) = open.and_then(|n| crate::blank::foreign_method(&cx, rt, n, call)) {
-                return done;
-            }
-            crate::blank::as_owner(&cx, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| f(cx, rt, call)))
-        });
-    }
-    fn add_static_method(&mut self, name: &str, arity: u32, f: Native) {
-        let cx = self.cx.clone();
-        self.b = std::mem::take(&mut self.b).static_method(name, arity, move |rt, call| f(&cx, rt, call));
-    }
-    fn add_getter(&mut self, name: &str, f: Native) {
-        self.flag(name);
-        let cx = self.cx.clone();
-        self.b = std::mem::take(&mut self.b).getter(name, move |rt, call| crate::blank::as_owner(&cx, rt, call.this, |cx, rt| f(cx, rt, call)));
-    }
-    fn add_accessor(&mut self, name: &str, g: Native, s: Native) {
-        self.flag(name);
-        let (c1, c2) = (self.cx.clone(), self.cx.clone());
-        self.b = std::mem::take(&mut self.b).accessor(
-            name,
-            move |rt, call| crate::blank::as_owner(&c1, rt, call.this, |cx, rt| g(cx, rt, call)),
-            move |rt, call| crate::blank::as_owner(&c2, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| s(cx, rt, call))),
-        );
     }
     /// Lee y escribe un atributo de contenido.
     /// El getter con nombre se consulta antes que el prototipo (`[LegacyOverrideBuiltIns]`).
@@ -238,13 +195,23 @@ impl Cls {
         self.b = self.b.movable();
         self
     }
+    /// La clase con sus miembros, que se quedan sin envolver hasta que se construya.
+    fn sealed(self) -> ClassBuilder {
+        let Cls { b, cx, name, mut members } = self;
+        if members.is_empty() {
+            return b;
+        }
+        members.shrink_to_fit();
+        b.deferred_members(move |b| expand(&cx, &name, members, b))
+    }
     /// Registra la clase como clase de objetos con estado en la tabla.
     pub fn obj(self, rt: &mut Runtime, reg: &mut Reg) -> ClassId {
         let fin = self.cx.fin.clone();
         let name = self.name.clone();
         let c = self.finalizer(crate::cx::obj_finalizer(fin));
         // Un evento puede pasar a la ventana que lo despacha (`transplant::adopt_event`).
-        let b = if name.ends_with("Event") { c.b.movable() } else { c.b };
+        let b = c.sealed();
+        let b = if name.ends_with("Event") { b.movable() } else { b };
         reg.add(rt, &name, b)
     }
     /// Registra una clase de nodos (finalizador de envoltorios).
@@ -253,13 +220,90 @@ impl Cls {
         let name = self.name.clone();
         let c = self.finalizer(crate::cx::wrap_finalizer(fin));
         // Sus objetos son nodos: pueden pasar a otra ventana (ver `transplant.rs`).
-        reg.add(rt, &name, c.b.movable())
+        reg.add(rt, &name, c.sealed().movable())
     }
     /// Registra la clase sin finalizador propio.
     pub fn plain(self, rt: &mut Runtime, reg: &mut Reg) -> ClassId {
         let name = self.name.clone();
-        reg.add(rt, &name, self.b)
+        reg.add(rt, &name, self.sealed())
     }
+}
+
+/// Web IDL, "overload resolution": con menos argumentos que los obligatorios (el `length`) una
+/// operacion de instancia no llega a correr; la que devuelve una promesa la devuelve rechazada.
+struct Required {
+    arity: u32,
+    promised: bool,
+    name: Name,
+}
+
+impl Required {
+    fn check(&self, cx: &Cx, rt: &mut Runtime, call: &CallInfo, f: &Native) -> HostResult {
+        match need(cx, rt, call, self.arity as usize, &self.name) {
+            Ok(()) => f(cx, rt, call),
+            Err(e) if self.promised => {
+                let p = rt.create_promise();
+                rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
+                Ok(p)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// Envuelve los miembros de la clase `class` y los pone en `b`: cada funcion corre con el contexto
+/// de la ventana duena de su `this`. No ejecuta nada ni mira el runtime.
+fn expand(cx: &Rc<Cx>, class: &str, members: Vec<Member>, mut b: ClassBuilder) -> ClassBuilder {
+    // Los objetos internos de los guiones (`Sillar...`) no son interfaces de Web IDL.
+    let internal = class.starts_with("Sillar");
+    for member in members {
+        // Las excepciones de Chrome a la comprobacion de `this` (ver `brands`).
+        let flags = match &member {
+            Member::Static(..) => 0,
+            Member::Method(n, ..) | Member::Getter(n, _) | Member::Accessor(n, ..) => crate::brands::member_flags(class, n),
+        };
+        if flags != 0
+            && let Member::Method(n, ..) | Member::Getter(n, _) | Member::Accessor(n, ..) = &member
+        {
+            b = b.member_flags(n, flags);
+        }
+        b = match member {
+            Member::Method(name, arity, f) => {
+                let cx = cx.clone();
+                // Las que la norma deja llamar en una ventana de otro origen.
+                let open = ["focus", "blur", "close"].into_iter().find(|n| *n == name);
+                let required = (arity > 0 && !internal).then(|| Required { arity, promised: flags & sillar_js::RETURNS_PROMISE != 0, name: name.clone() });
+                b.method(&name, arity, move |rt, call| {
+                    if let Some(done) = open.and_then(|n| crate::blank::foreign_method(&cx, rt, n, call)) {
+                        return done;
+                    }
+                    crate::blank::as_owner(&cx, rt, call.this, |cx, rt| {
+                        crate::custom::scoped(cx, rt, |rt| match &required {
+                            Some(r) => r.check(cx, rt, call, &f),
+                            None => f(cx, rt, call),
+                        })
+                    })
+                })
+            }
+            Member::Static(name, arity, f) => {
+                let cx = cx.clone();
+                b.static_method(&name, arity, move |rt, call| f(&cx, rt, call))
+            }
+            Member::Getter(name, f) => {
+                let cx = cx.clone();
+                b.getter(&name, move |rt, call| crate::blank::as_owner(&cx, rt, call.this, |cx, rt| f(cx, rt, call)))
+            }
+            Member::Accessor(name, g, s) => {
+                let (c1, c2) = (cx.clone(), cx.clone());
+                b.accessor(
+                    &name,
+                    move |rt, call| crate::blank::as_owner(&c1, rt, call.this, |cx, rt| g(cx, rt, call)),
+                    move |rt, call| crate::blank::as_owner(&c2, rt, call.this, |cx, rt| crate::custom::scoped(cx, rt, |rt| s(cx, rt, call))),
+                )
+            }
+        };
+    }
+    b
 }
 
 /// Registro de clases por nombre.

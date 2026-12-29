@@ -34,6 +34,9 @@ impl FontSource for MappedSource {
     fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec<u8>> {
         self.0.read(file, offset, len)
     }
+    fn reader(&self, file: u32) -> Box<sillar_text::db::Reader<'_>> {
+        self.0.reader(file)
+    }
     fn load(&self, file: u32) -> Option<FontBytes> {
         // Abierto sin compartir la escritura: nadie puede cambiarlo mientras se usa sin copiar.
         let m = FrozenMemory::open_file(self.0.path(file)?).ok()?;

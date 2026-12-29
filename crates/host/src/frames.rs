@@ -1428,6 +1428,7 @@ impl Processes {
             },
         );
         self.window_frame_document(page, doc, flags);
+        self.used(page);
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         // Con el documento ya pedido: antes solo se guarda lo ultimo que se le diga de su ventana.
         if self.top_has_opener(page) {
