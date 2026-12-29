@@ -71,6 +71,16 @@ cadena final si cabe en la celda (22 unidades), y `join` anade las cadenas plana
 `/re/.test(x)` no crea el objeto mientras `test` y `exec` de `RegExp.prototype` sean los de fabrica y el argumento sea
 una cadena (`RegExpCallee` y `RegExpTest`); en cuanto algo pudiera verlo, se crea y se llama como siempre.
 
+Probado y descartado: crear de una vez, con su forma final guardada por sitio, el objeto de un literal sencillo
+(`nombre: valor`, hasta 16). En el caso `objects` gana con PGO un 3 % por minimos y un 5 % por medianas (tres compilaciones
+de cada lado), por debajo del 5 % que se pedia. En un bucle que solo crea objetos gana un 10 % con 2 propiedades, un 21 %
+con 6 y un 29 % con 12: merece volver a mirarlo si pesan los literales anchos.
+
+Probado y descartado: en las completas, recorrer los objetos corrientes aparte y seguir el ultimo hijo nuevo sin pasar
+por la pila de marcado. Sin PGO marcar pasaba de unos 57 a 28 ns por objeto; con PGO, que es como se publica, el marcado
+de siempre ya esta en 33 y quedaba en 32. Precargar el objeto al apilarlo no cambiaba nada. Marcar en las completas es
+alrededor del 9 % del caso `objects`: para ganar un 5 % habria que quitar mas de la mitad.
+
 Probado y descartado: saltarse las menores cuando no liberan nada y la completa siguiente libera justo despues (un
 arbol que mide lo que el presupuesto de lo nuevo vive entero en cada menor). El caso `objects` pasa de 39
 recolecciones a 24, pero solo gana un 4 % de tiempo (1 % con PGO): lo que pesa es marcar en las completas.
