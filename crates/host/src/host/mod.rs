@@ -2367,7 +2367,8 @@ impl Processes {
         let now = Instant::now();
         // Los envios de WebSocket, los avisos de lo leido de un cuerpo (uno por trozo de una
         // descarga) y lo de service workers (una pagina y su worker se pueden cruzar miles de
-        // mensajes) tienen su cupo, mas holgado: el de WebSocket esta por encima del de cada
+        // mensajes) y las ordenes de WebGL (una pagina que dibuja o lee pixeles en bucle; no hay mas
+        // de una sin contestar) tienen su cupo, mas holgado: el de WebSocket esta por encima del de cada
         // conexion (`sockets`), que falla a la vista antes de que caiga el renderer.
         let (burst, rate) = (self.cfg.message_burst, self.cfg.message_rate);
         let within = match msg {
@@ -2377,7 +2378,7 @@ impl Processes {
             | ToBrowser::BodyLater {}
             | ToBrowser::MessageBody { .. }
             | ToBrowser::Broadcast { op: BroadcastOp::Post { .. } | BroadcastOp::Delivered { .. }, .. } => true,
-            ToBrowser::WsSend { .. } | ToBrowser::NetRead { .. } | ToBrowser::ServiceWorker { .. } | ToBrowser::UploadChunk { .. } => {
+            ToBrowser::WsSend { .. } | ToBrowser::NetRead { .. } | ToBrowser::ServiceWorker { .. } | ToBrowser::UploadChunk { .. } | ToBrowser::Gl { .. } => {
                 h.bulk_quota.take(now, burst.saturating_mul(4), rate.saturating_mul(20))
             }
             _ => h.quota.take(now, burst, rate),
