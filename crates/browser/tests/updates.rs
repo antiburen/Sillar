@@ -108,6 +108,8 @@ fn notice_menu_entry_and_get_it() {
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
         scale: Some(1.0),
+        // Como las demas de este archivo: el idioma es del proceso y corren a la vez.
+        lang: Some(sillar_strings::Lang::Es),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
         ..Options::default()
@@ -275,6 +277,7 @@ fn the_rehearsal_of_a_new_version_runs_and_leaves_nothing() {
     let code = sillar_upgrade::rehearse(|asked| {
         let opts = Options {
             hidden: true,
+            lang: Some(sillar_strings::Lang::Es),
             child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
             ..sillar::app::parse_args(asked)
         };

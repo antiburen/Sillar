@@ -439,7 +439,8 @@ fn every_mcp_tool_works_on_a_real_page() {
     mcp.ok("tabs", r#"{"action":"close","index":0}"#);
     mcp.ok("tabs", r#"{"action":"close"}"#);
     let tabs = mcp.ok("tabs", r#"{"action":"close"}"#);
-    assert!(tabs.starts_with("0 (current) about:blank"), "{tabs}");
+    // La que queda ya esta lista: lo siguiente la encuentra con su direccion.
+    assert_eq!(tabs, "0 (current) about:blank - about:blank");
     assert!(mcp.ok("snapshot", "{}").contains("(empty page)"));
 
     // Lo que no se abre ni se descarga.

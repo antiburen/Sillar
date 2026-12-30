@@ -110,13 +110,19 @@ impl Browser {
             TabAction::Close(i) => {
                 let active = self.tabs()?.iter().position(|t| t.active).unwrap_or(0);
                 let i = check(i.unwrap_or(active))?;
-                self.remote.ui(move |s| {
+                let fresh = self.remote.ui(move |s| {
                     // Sin pestanas se cerraria el navegador.
-                    if s.tabs().len() == 1 {
+                    let last = s.tabs().len() == 1;
+                    if last {
                         s.command(Command::NewTab);
                     }
                     s.command(Command::CloseTab(i));
+                    last
                 })?;
+                // La nueva aun no tiene direccion ni pagina: lo que se pida despues las necesita.
+                if fresh {
+                    self.settle(self.timeout, self.timeout, std::time::Duration::from_millis(100))?;
+                }
             }
             TabAction::Select(i) => {
                 let i = check(i)?;
