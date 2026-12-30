@@ -805,9 +805,12 @@ fn de_dos_archivos_de_un_origen_vale_el_ultimo() {
     let aside = dir.join("apartado");
     std::fs::rename(&first, &aside).unwrap();
     save("nueva");
-    // El viejo vuelve, con el numero siguiente y su fecha.
+    // El viejo vuelve, con el numero siguiente y una fecha anterior: los dos se guardan tan seguidos que el reloj
+    // del disco puede dar la misma, y entonces valdria el de numero mayor.
     let older = first.with_file_name(format!("{}-1.idb", first.file_stem().unwrap().to_str().unwrap()));
     std::fs::rename(&aside, &older).unwrap();
+    let before = std::fs::metadata(&first).unwrap().modified().unwrap() - std::time::Duration::from_secs(10);
+    std::fs::File::options().write(true).open(&older).unwrap().set_modified(before).unwrap();
     let mut t = T::with(Backend::with_disk(extractor(), Disk::open(&dir, None)));
     t.send(A, vec![n(DATABASES as f64), n(1.0)]);
     assert_eq!(t.recv(A)[0][2], Item::List(vec![Item::List(vec![Item::str("nueva"), n(1.0)])]));
