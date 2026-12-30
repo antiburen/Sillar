@@ -1088,6 +1088,7 @@
   dp(home, 'indexedDB', gopd({ get indexedDB() { if (this !== g && this !== undefined && this !== null) throw new TE('Illegal invocation'); return factory; } }, 'indexedDB'));
   // Conexiones abiertas o peticiones en curso: la pagina no se puede congelar.
   const mSize = W['Map.size'], sz = m => apply(mSize, m, []);
-  const busy = () => sz(conns) > 0 || sz(reqs) > 0 || sz(txns) > 0 || qHead < Q.length;
+  // 2: hay algo en curso que acabara solo; 1: solo conexiones abiertas; 0: nada.
+  const busy = () => sz(reqs) > 0 || sz(txns) > 0 || qHead < Q.length ? 2 : sz(conns) > 0 ? 1 : 0;
   return { receive, step, cleanup, busy, classes };
 })

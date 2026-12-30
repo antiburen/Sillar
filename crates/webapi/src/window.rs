@@ -1311,14 +1311,16 @@ impl Window {
         }
     }
     /// Sus scripts han pedido algo que no es de la red ni un temporizador: un fotograma, un rato libre o
-    /// cifrado en otro hilo.
+    /// algo de lo que dice [`Self::awaits_answer`].
     pub fn expects_more(&self) -> bool {
-        let busy = |cx: &Cx| crate::subtle::busy(cx);
-        self.wants_animation_frame()
-            || self.wants_render_step()
-            || self.wants_idle()
-            || busy(&self.cx)
-            || crate::blank::descendants(&self.cx).iter().any(|c| busy(&c.cx))
+        self.wants_animation_frame() || self.wants_render_step() || self.wants_idle() || self.awaits_answer()
+    }
+    /// Sus scripts esperan una respuesta que llegara sola: del navegador (archivos del origen, caches,
+    /// bases de datos, una conexion `WebSocket` que se abre) o de otro hilo (cifrado).
+    pub fn awaits_answer(&self) -> bool {
+        let owed =
+            |cx: &Cx| crate::subtle::busy(cx) || cx.fs_pending.get() || cx.idb.owed.get() || sillar_webapi_cache::busy(cx) || sillar_webapi_ws::connecting(cx);
+        owed(&self.cx) || crate::blank::descendants(&self.cx).iter().any(|c| owed(&c.cx))
     }
     /// Hay callbacks de `requestIdleCallback` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_idle(&self) -> bool {

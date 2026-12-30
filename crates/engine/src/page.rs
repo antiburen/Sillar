@@ -1213,6 +1213,13 @@ impl Page {
         s.window.next_wakeup().map(|ms| s.instant(ms))
     }
 
+    /// Algo pedido por sus scripts llegara solo y aun no ha llegado (ver `Window::awaits_answer`), o
+    /// un trabajo de lienzo sigue en otro hilo.
+    pub fn awaits_answer(&self) -> bool {
+        let owed = |d: &Doc| d.view.offload.waits(|_| true) || d.dom.script().is_some_and(|s| s.window.awaits_answer());
+        self.doc.as_ref().is_some_and(owed)
+    }
+
     /// Cargado y, salvo sus temporizadores, sin nada pedido que pueda llegarle (red, bases de datos,
     /// workers, sonido...), ni imagenes por acabar de decodificar. Sin temporizadores, hasta que
     /// alguien lo toque sus scripts no vuelven a correr.

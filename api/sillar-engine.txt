@@ -7,6 +7,7 @@ Page:: fn accessibility_tree(&mut self) -> Vec<sillar_a11y::Change>
 Page:: fn allow_autoplay(&mut self)
 Page:: fn at_rest(&self) -> bool
 Page:: fn autofill(&mut self, host: &mut dyn Host, field: u32, values: &[(crate::autofill::Role, String)]) -> usize
+Page:: fn awaits_answer(&self) -> bool
 Page:: fn before_unload(&mut self, host: &mut dyn Host) -> bool
 Page:: fn body_timing(&mut self, id: RequestId, b: sillar_webapi::BodyTiming)
 Page:: fn boxes_laid_out(&self) -> u64

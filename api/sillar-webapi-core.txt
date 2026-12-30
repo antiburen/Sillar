@@ -369,6 +369,7 @@ areas: IdbState.cleanup: Cell<bool>
 areas: IdbState.inbox: RefCell<VecDeque<Item>>
 areas: IdbState.installed: Cell<bool>
 areas: IdbState.out: RefCell<Vec<u8>>
+areas: IdbState.owed: Cell<bool>
 areas: IdbState.queued: Cell<bool>
 areas: IdbState.stream: RefCell<Stream>
 areas: IdbState.woken: Cell<bool>
@@ -749,6 +750,7 @@ cx: Cx.doc: RefCell<DocSlot>
 cx: Cx.ex: crate::extras::Extras
 cx: Cx.fin: Rc<RefCell<Finalized>>
 cx: Cx.frames: RefCell<Option<Box<dyn std::any::Any>>>
+cx: Cx.fs_pending: Cell<bool>
 cx: Cx.h: OnceCell<Helpers>
 cx: Cx.host: RefCell<Box<dyn Host>>
 cx: Cx.idb: crate::areas::IdbState
@@ -1955,6 +1957,7 @@ websocket: WsData.origin: String
 websocket: WsData.protocol: String
 websocket: WsData.ready: u8
 websocket: WsData.url: String
+websocket: WsState.opening: std::collections::HashSet<WsId>
 websocket: WsState.socks: HashMap<WsId, Rooted>
 websocket: struct WsData
 websocket: struct WsState

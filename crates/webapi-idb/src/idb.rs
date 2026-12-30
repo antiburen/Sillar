@@ -431,8 +431,10 @@ pub fn after_task(cx: &Cx, rt: &mut Runtime) {
     }
     if cx.idb.installed.get() && cx.idb.activity.replace(false) {
         let f = cx.misc(rt, "idbBusy");
-        let b = !f.is_undefined() && rt.call_function(f, Value::UNDEFINED, &[]).is_ok_and(|v| v == Value::TRUE);
-        cx.idb.busy.set(b);
+        let state = if f.is_undefined() { None } else { rt.call_function(f, Value::UNDEFINED, &[]).ok() };
+        let state = state.and_then(|v| v.as_number()).unwrap_or(0.0);
+        cx.idb.busy.set(state > 0.0);
+        cx.idb.owed.set(state > 1.0);
     }
     flush(cx);
     schedule(cx);

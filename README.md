@@ -102,7 +102,7 @@ Found a site that breaks? [Tell us which one](https://github.com/sillar-dev/Sill
 ## Who writes it
 
 One person sets the goals and the rules, and decides what is published. AI agents write the code and the tests. In two
-weeks: 2,389 commits, 8,601 tests of our own and 158 million tokens, about $11,700 at API list prices.
+weeks: 2,390 commits, 8,601 tests of our own and 158 million tokens, about $11,700 at API list prices.
 
 ## Build it
 

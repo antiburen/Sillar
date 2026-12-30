@@ -44,7 +44,7 @@ const FUNCTIONS: [&str; 3] = ["showOpenFilePicker", "showSaveFilePicker", "showD
 
 type Native = fn(&Rc<Cx>, &mut Runtime, &CallInfo) -> Res<Value>;
 
-const NATIVES: [(&str, u32, Native); 23] = [
+const NATIVES: [(&str, u32, Native); 24] = [
     ("gesture", 0, gesture as Native),
     ("streams", 0, streams),
     ("save", 2, save),
@@ -67,6 +67,7 @@ const NATIVES: [(&str, u32, Native); 23] = [
     ("moveFile", 4, move_file),
     ("accessOpen", 2, access::open),
     ("later", 2, later),
+    ("busy", 1, busy),
     ("hidden", 0, hidden),
 ];
 
@@ -189,6 +190,12 @@ fn later(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let none = rt.root(none);
     let now = cx.now();
     cx.page.borrow_mut().ev.add_timer(now, now + ms, None, 0, callback, none);
+    Ok(Value::UNDEFINED)
+}
+
+/// Si quedan peticiones sin contestar.
+fn busy(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    cx.fs_pending.set(rt.to_boolean(call.arg(0)));
     Ok(Value::UNDEFINED)
 }
 

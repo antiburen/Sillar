@@ -561,3 +561,16 @@ fn un_marco_en_blanco_usa_las_bases_de_la_pagina() {
     assert_eq!(log, "true\n7\n2");
     assert!(errs.is_empty(), "{errs:?}");
 }
+
+/// Una peticion en curso se espera (`awaits_answer`, para el modo sin ventana); una conexion que
+/// se queda abierta, no.
+#[test]
+fn a_request_in_flight_is_awaited_and_an_open_connection_is_not() {
+    let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: format!("{ORIGIN}/a"), ..Default::default() });
+    let mut br = Browser::new();
+    js(&mut w, "self.log = []; indexedDB.open('late', 1).onsuccess = e => { self.db = e.target.result; log.push('abierta'); }; ''");
+    w.run_tasks(1000);
+    assert!(w.awaits_answer(), "la apertura aun no ha contestado");
+    pump(&mut w, &sh, &mut br, |w| js(w, "log.length") == "1" && !w.awaits_answer());
+    assert_eq!(js(&mut w, "db.name"), "late");
+}

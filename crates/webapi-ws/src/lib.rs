@@ -8,4 +8,4 @@ mod eventsource;
 mod websocket;
 
 pub use eventsource::install as eventsource_install;
-pub use websocket::{on_notice, register};
+pub use websocket::{connecting, on_notice, register};

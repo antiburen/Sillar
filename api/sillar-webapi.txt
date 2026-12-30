@@ -7,6 +7,7 @@ Window:: fn add_csp_report_only(&mut self, header: &str)
 Window:: fn adopt_popup(&mut self, agent: &mut Agent, key: u32, page: u32) -> Option<Window>
 Window:: fn age_user_activation(&mut self, ago: std::time::Duration)
 Window:: fn aim_frame(&mut self, path: &[(NodeId, u32)]) -> bool
+Window:: fn awaits_answer(&self) -> bool
 Window:: fn base_url(&self) -> sillar_url::Url
 Window:: fn before_unload(&mut self) -> bool
 Window:: fn before_unload_within(&mut self, budget: Duration) -> bool

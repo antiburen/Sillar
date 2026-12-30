@@ -1789,7 +1789,14 @@ impl PageEngine for Engine {
         use sillar_engine::host::Host as _;
         if code == sillar_protocol::limits::NEXT_TASK {
             let due = self.page.timer_due().map(|at| at.saturating_duration_since(std::time::Instant::now()).as_millis().to_string());
-            let text = format!("[js] {}", if self.page.at_rest() { due.as_deref().unwrap_or("none") } else { "busy" });
+            let state = if self.page.awaits_answer() {
+                "owed"
+            } else if self.page.at_rest() {
+                due.as_deref().unwrap_or("none")
+            } else {
+                "busy"
+            };
+            let text = format!("[js] {state}");
             return Bridge(host, &self.services).console(e::ConsoleLevel::Log, &text, "", 0);
         }
         let (level, text) = match self.page.eval(&mut Bridge(host, &self.services), code) {

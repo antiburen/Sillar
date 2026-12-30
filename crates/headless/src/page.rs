@@ -202,7 +202,9 @@ impl Browser {
                 }
                 if still {
                     let calm = quiet.get_or_insert(before).elapsed();
-                    if calm >= quiet_for || calm >= CALM && last.ends_with("|1") && self.nothing_ahead() {
+                    // La calma no basta si los scripts aun esperan una respuesta: con el equipo cargado
+                    // puede tardar mas que ella.
+                    if calm >= quiet_for && (last.is_empty() || self.next_task() != "owed") || calm >= CALM && last.ends_with("|1") && self.nothing_ahead() {
                         return Ok(());
                     }
                 } else {
@@ -480,7 +482,7 @@ impl Browser {
                 Some(f) if f == last => {
                     // Con algo a medias (una imagen por decodificar), se le da mas tiempo a otro fotograma.
                     let calm = same.elapsed();
-                    if calm >= QUIET || calm >= Duration::from_millis(34) && self.next_task() != "busy" {
+                    if calm >= QUIET || calm >= Duration::from_millis(34) && !matches!(self.next_task().as_str(), "busy" | "owed") {
                         break;
                     }
                 }

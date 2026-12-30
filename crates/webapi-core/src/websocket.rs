@@ -23,4 +23,6 @@ pub struct WsData {
 pub struct WsState {
     /// Conexiones con su objeto, enraizado mientras no hayan acabado.
     pub socks: HashMap<WsId, Rooted>,
+    /// Las que el navegador aun no ha abierto ni dado por perdidas.
+    pub opening: std::collections::HashSet<WsId>,
 }

@@ -47,7 +47,7 @@ setInterval(console.warn.bind(console, '[js] el documento no ejecuta scripts'), 
 </script>"#;
 
 /// Lo que un script puede dejar pedido al acabar la carga: hasta que no llega, la pagina no ha acabado.
-const LATE: [&str; 21] = [
+const LATE: [&str; 22] = [
     "setTimeout(done, 100)",
     "requestAnimationFrame(() => requestAnimationFrame(done))",
     "requestIdleCallback(done)",
@@ -69,6 +69,8 @@ const LATE: [&str; 21] = [
     "Object.assign(new FileReader(), { onload: done }).readAsText(new Blob(['x']))",
     "Object.assign(new Image(), { onerror: done }).src = '/b'",
     "Object.assign(new WebSocket(location.origin.replace('http', 'ws') + '/b'), { onerror: done })",
+    // Contesta mas tarde que la calma que da por acabada la pagina: hay que esperarla igual.
+    "Object.assign(new WebSocket(location.origin.replace('http', 'ws') + '/slow'), { onerror: done })",
 ];
 
 /// Sirve las paginas; `/hang` no contesta nunca.
@@ -95,6 +97,10 @@ fn server() -> String {
                 _ if late.is_some() => ("text/html", "", late.as_deref().unwrap_or("")),
                 "/" => ("text/html", "", PAGE),
                 "/b" => ("text/html", "", SECOND),
+                "/slow" => {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                    ("text/html", "", SECOND)
+                }
                 "/hostile" => ("text/html", "", HOSTILE),
                 "/noisy" => ("text/html", "", NOISY),
                 "/file.bin" => ("application/octet-stream", "Content-Disposition: attachment; filename=\"got.bin\"\r\n", "data"),

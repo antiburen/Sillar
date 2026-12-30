@@ -91,9 +91,17 @@ pub(crate) fn fire_message(cx: &Cx, rt: &mut Runtime, obj: Value, ty: &str, data
     Ok(())
 }
 
+/// Alguna conexion aun se esta abriendo: la respuesta llegara sola.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn connecting(cx: &Cx) -> bool {
+    !cx.page.borrow().ws.opening.is_empty()
+}
+
 /// Quita la conexion de las vivas.
 fn forget(cx: &Cx, id: WsId) {
-    cx.page.borrow_mut().ws.socks.remove(&id);
+    let ws = &mut cx.page.borrow_mut().ws;
+    ws.socks.remove(&id);
+    ws.opening.remove(&id);
 }
 
 /// Fallo antes o durante la conexion: `error` y `close` (1006) en una tarea.
@@ -216,7 +224,9 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         Some(id) => {
             with_ws(cx, d, |w| w.id = Some(id));
             let root = rt.root(obj);
-            cx.page.borrow_mut().ws.socks.insert(id, root);
+            let ws = &mut cx.page.borrow_mut().ws;
+            ws.socks.insert(id, root);
+            ws.opening.insert(id);
         }
         None => fail_later(cx, rt, obj),
     }
@@ -242,6 +252,9 @@ pub fn on_notice(cx: &Cx, rt: &mut Runtime, id: WsId, n: WsNotice) -> Res<()> {
     let Some(root) = cx.page.borrow().ws.socks.get(&id).map(|r| r.get(rt)) else { return Ok(()) };
     let Some(d) = ws_of(cx, rt, root) else { return Ok(()) };
     let Some((ready, blob, origin)) = with_ws(cx, d, |w| (w.ready, w.blob, w.origin.clone())) else { return Ok(()) };
+    if matches!(n, WsNotice::Opened { .. } | WsNotice::Error) {
+        cx.page.borrow_mut().ws.opening.remove(&id);
+    }
     match n {
         WsNotice::Opened { protocol, extensions } => {
             if ready != 0 {

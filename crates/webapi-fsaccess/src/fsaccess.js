@@ -58,11 +58,17 @@
 
   // Peticiones sin contestar, por numero.
   const pending = new MapC();
+  // Cuantas son, mas los trozos que aun se leen para mandarlos: mientras haya, la pagina espera algo.
+  let owed = 0;
+  const owe = n => { owed += n; N.busy(owed > 0); };
   // `on(tipo, valor, mas)` devuelve `[resultado]` cuando esta todo; `fail(nombre)` hace el error.
   const ask = (id, on, fail) => new P((res, rej) => {
     const error = fail || failure;
     if (id === 0) rej(error('NotAllowedError'));
-    else apply(mSet, pending, [id, { __proto__: null, res, rej, on, error }]);
+    else {
+      apply(mSet, pending, [id, { __proto__: null, res, rej, on, error }]);
+      owe(1);
+    }
   });
 
   const D = new WM();
@@ -197,7 +203,11 @@
     if (from >= size) return value(undefined);
     const sent = new P((res, rej) => {
       // Un numero negativo: el `Blob` ya no se puede leer.
-      N.write(w.id, at + from, blob, from, id => { after(id < 0 ? new P((_, no) => no(failure('NotFoundError'))) : ask(id, () => [undefined], failing(w)), res, rej); });
+      owe(1);
+      N.write(w.id, at + from, blob, from, id => {
+        after(id < 0 ? new P((_, no) => no(failure('NotFoundError'))) : ask(id, () => [undefined], failing(w)), res, rej);
+        owe(-1);
+      });
     });
     return new P((res, rej) => { after(sent, () => { after(put(w, at, blob, size, from + CHUNK), res, rej); }, rej); });
   };
@@ -958,12 +968,14 @@
       if (r === undefined) return;
       if (kind === 'failed') {
         apply(mDel, pending, [id]);
+        owe(-1);
         r.rej(r.error(v));
         return;
       }
       const out = r.on(kind, v, more);
       if (out === undefined) return;
       apply(mDel, pending, [id]);
+      owe(-1);
       r.res(out[0]);
     },
   };

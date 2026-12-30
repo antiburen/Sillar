@@ -828,7 +828,12 @@ impl Runner {
             self.wait_downloads = None;
             if !settled {
                 let curso = d.iter().filter(|x| x.rec.state == crate::profile::DL_IN_PROGRESS).count();
-                let missing = format!("hay {} descargas, {curso} en curso", d.len());
+                // Con la direccion de la pestana se distingue una navegacion que no llego de una
+                // descarga perdida.
+                let tab = app.windows.first().map(|w| &w.tabs[w.active]);
+                let at = tab.and_then(|t| t.url()).map_or("-", |u| u.as_str());
+                let loading = tab.is_some_and(|t| t.loading);
+                let missing = format!("hay {} descargas, {curso} en curso; la pestana, en {at} (cargando: {loading})", d.len());
                 if self.gave_up(&missing) {
                     return true;
                 }

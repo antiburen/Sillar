@@ -19,7 +19,9 @@ Uso y limites, para quien lo usa: `docs/HEADLESS.md`.
 - Carga acabada: `load`, sin peticiones de la pagina (`fetch_threads`) y sin cambios en el DOM 150 ms (120 ms tras
   pulsar o teclear), o 3 s despues de cargar. Una pagina sin scripts ni marcos acaba al cargar, y una con
   scripts, sin marcos, en el acto si el motor dice que no tienen temporizadores ni nada pedido que les pueda
-  llegar (`NEXT_TASK`, `Page::at_rest`), y en 10 ms si solo les queda un temporizador a mas de medio segundo.
+  llegar (`NEXT_TASK`, `Page::at_rest`), y en 10 ms si solo les queda un temporizador a mas de medio segundo. Mientras los scripts esperen una
+  respuesta que llega sola (archivos del origen, caches, bases de datos, un `WebSocket` abriendose, cifrado), la
+  calma no basta: se sigue hasta que llega, o hasta los 3 s.
 - Quien espera no pregunta a cada rato: el hilo de la interfaz avisa cuando llega un resultado o cambia una pestana.
 - El perfil es temporal: al salir no se escribe nada en el. En Linux la ventana no se pinta hasta que la entrada lo
   necesita (en Windows una ventana oculta ya no lo pide).

@@ -395,6 +395,8 @@ pub struct Cx {
     /// Estado de las otras ventanas que ve esta; lo maneja `sillar-webapi-frames`.
     pub frames: RefCell<Option<Box<dyn std::any::Any>>>,
     pub idb: crate::areas::IdbState,
+    /// El sistema de archivos tiene peticiones sin contestar; lo pone `sillar-webapi-fsaccess`.
+    pub fs_pending: Cell<bool>,
     /// Estado de WebCrypto (operaciones en otros hilos); lo maneja `sillar-webapi-crypto`.
     pub crypto: RefCell<Option<Box<dyn std::any::Any>>>,
     /// Estado de Cache Storage; lo maneja `sillar-webapi-cache`.
@@ -464,6 +466,7 @@ impl Cx {
             dead: Cell::new(false),
             parked: RefCell::new(None),
             idb: Default::default(),
+            fs_pending: Cell::new(false),
             crypto: RefCell::new(None),
             cache: std::cell::OnceCell::new(),
             sw: std::cell::OnceCell::new(),
