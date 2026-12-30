@@ -724,7 +724,7 @@ fn cadenas_debiles_largas() {
     rt.eval("head = first = sym = 0", "t.js").unwrap();
     rt.collect_garbage();
     let after = rt.memory_usage();
-    assert!(after < empty + (full - empty) / 4, "{empty} {full} {after}");
+    assert!(after < empty + (full - empty) / 16, "{empty} {full} {after}");
 }
 
 /// Con el recolector en cada punto seguro, lo que cuelga de una cadena de `WeakMap` sigue en sus

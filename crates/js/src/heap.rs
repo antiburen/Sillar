@@ -3613,7 +3613,17 @@ impl Heap {
             match &mut kind {
                 Kind::WeakMap(m) | Kind::WeakSet(m) => match self.fresh(w.0) {
                     Some(r) => self.written[r].iter().filter(|x| !self.is_marked(key_value(x.1))).for_each(|x| _ = m.0.remove(&x.1)),
-                    None => m.0.retain(|&k, _| self.is_marked(key_value(k))),
+                    None => {
+                        let before = m.capacity();
+                        m.0.retain(|&k, _| self.is_marked(key_value(k)));
+                        // Solo en una completa, que cuenta de nuevo lo que ocupa cada objeto: al
+                        // marcarlo, y de ahi se quita lo soltado.
+                        if !self.minor {
+                            m.shrink();
+                            let gone = before.saturating_sub(m.capacity()) * WEAK_ENTRY_BYTES;
+                            self.marked_bytes = self.marked_bytes.saturating_sub(gone);
+                        }
+                    }
                 },
                 Kind::WeakRef(t) if !self.is_marked(*t) => *t = Value::UNDEFINED,
                 Kind::Finalizer(f) => {
@@ -4071,7 +4081,7 @@ fn obj_bytes(o: &Object) -> usize {
             Kind::Buffer(b) => b.data.capacity(),
             Kind::Gen(g) => gen_bytes(g),
             Kind::Func(f) => f.upvals.len() * 8 + 64,
-            Kind::WeakMap(m) | Kind::WeakSet(m) => m.capacity() * 24,
+            Kind::WeakMap(m) | Kind::WeakSet(m) => m.capacity() * WEAK_ENTRY_BYTES,
             Kind::Promise(p) => p.reactions.bytes() + PROMISE_BYTES,
             Kind::ForIn(f) => f.keys.capacity() * 8,
             Kind::Helper(h) => h.values.capacity() * 8 + 40,
@@ -4102,10 +4112,21 @@ impl std::ops::Deref for WeakEntries {
 }
 
 impl WeakEntries {
+    /// Suelta la tabla que dejaron las entradas muertas, si se quedo casi vacia: con sitio para
+    /// el doble de las que hay, volver a llenarla no la rehace cada vez.
+    fn shrink(&mut self) {
+        if self.0.len() < self.0.capacity() / 8 {
+            self.0.shrink_to(self.0.len() * 2);
+        }
+    }
+
     pub(crate) fn remove(&mut self, k: u64) -> bool {
         self.0.remove(&k).is_some()
     }
 }
+
+/// Lo que se cuenta por cada sitio de su tabla.
+const WEAK_ENTRY_BYTES: usize = 24;
 
 /// Pares que guarda `written`; pasados, la siguiente menor mira los mapas enteros.
 const MAX_WRITTEN: usize = 1 << 16;

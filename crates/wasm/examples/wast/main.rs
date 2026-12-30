@@ -1,6 +1,6 @@
 //! Ejecutor de la suite oficial de WebAssembly (`WebAssembly/spec`, `test/core`, formato `.wast`).
 //!
-//! Uso: `cargo run --release -p sillar-wasm --example wast -- <carpeta o archivo> [--detalle]`.
+//! Uso: `cargo run --release -p sillar-wasm --example wast -- <carpeta o archivo> [--detalle] [--hilos]`.
 //! Lee los `.wast` con un lector propio (expresiones S y WAT a binario), decodifica y valida cada
 //! modulo y comprueba los `assert_*`. Imprime por archivo `superadas/total` y, al final, lineas
 //! `SUITE wasm-spec <clave> <valor>` (o `SUITE wasm-threads threads <valor>` con WebAssembly/threads) que
@@ -387,13 +387,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let detail = args.iter().any(|a| a == "--detalle");
     let Some(root) = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from) else {
-        eprintln!("uso: wast <repositorio de la especificacion | carpeta | archivo.wast> [--detalle]");
+        eprintln!("uso: wast <repositorio de la especificacion | carpeta | archivo.wast> [--detalle] [--hilos]");
         std::process::exit(2);
     };
     // Con la raiz del repositorio `WebAssembly/spec`: `test/core` y `test/legacy` por separado.
-    // Con la de `WebAssembly/threads` (solo `test/core/threads`): la suite `wasm-threads`.
+    // Con `--hilos` y la de `WebAssembly/threads`: solo `test/core/threads`, la suite `wasm-threads`. Por lo
+    // que haya en la carpeta no se sabe: aun trayendo solo esa, git deja los archivos sueltos de `test/core`.
     let mut suite = "wasm-spec";
-    let sets: Vec<(&str, PathBuf)> = if root.join("test/core/threads").is_dir() && !root.join("test/core/i32.wast").exists() {
+    let sets: Vec<(&str, PathBuf)> = if args.iter().any(|a| a == "--hilos") {
         suite = "wasm-threads";
         vec![("threads", root.join("test/core/threads"))]
     } else if root.join("test/core").is_dir() {

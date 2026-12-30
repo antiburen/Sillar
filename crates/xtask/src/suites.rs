@@ -105,7 +105,7 @@ pub const SUITES: &[Suite] = &[
         nombre: "wasm-threads",
         variable: "SILLAR_WASM_THREADS_DIR",
         descripcion: "suite de hilos de WebAssembly (`test/core/threads` de WebAssembly/threads: atomicas, wait/notify y modelos de memoria con varios hilos): asertos superados; la cifra la dan lineas `SUITE`",
-        argumentos: &["run", "--locked", "-q", "--release", "-p", "sillar-wasm", "--example", "wast", "--", "{dir}"],
+        argumentos: &["run", "--locked", "-q", "--release", "-p", "sillar-wasm", "--example", "wast", "--", "{dir}", "--hilos"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },

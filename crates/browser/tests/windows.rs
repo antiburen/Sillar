@@ -773,7 +773,8 @@ let w;
 const blank = () => w.location.href.startsWith('about:blank') && w.document.readyState === 'complete';
 go.onclick = async () => {{
   w = window.open('/blanco_hija', 'hija', 'popup');
-  await when(() => w.document.title === 'hija');
+  // Cargada del todo: lo que se navega antes sustituye la entrada y no habria a donde volver.
+  await when(() => w.document.title === 'hija' && w.document.readyState === 'complete');
   w.location = 'about:blank';
   await when(blank);
   await dio('quien_abre', w.location.href, w.origin === origin, w.document.baseURI, w.document.referrer, w.opener === window, w.name);

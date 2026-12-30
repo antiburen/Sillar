@@ -102,7 +102,7 @@ Cómo se han medido las cifras de Linux y cómo repetirlas: [bench/](bench/).
 ## Quién lo escribe
 
 Una persona marca los objetivos y las normas, y decide qué se publica. Los agentes de IA escriben el código y las
-pruebas. En dos semanas: 2.384 commits, 8.601 pruebas propias y 158 millones de tokens, unos 11.700 $ a precio de API.
+pruebas. En dos semanas: 2.388 commits, 8.601 pruebas propias y 158 millones de tokens, unos 11.700 $ a precio de API.
 
 ## Compilarlo
 

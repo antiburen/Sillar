@@ -1093,6 +1093,8 @@ fn math_al_ultimo_bit() {
 #[test]
 fn sort_matches_a_stable_reference() {
     let mut rt = runtime();
+    // En estres se recoge en cada punto seguro: alli, listas que den tiempo a acabar.
+    let sizes = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { "0, 1, 2, 3, 23, 24, 25, 49, 100" } else { "0, 1, 2, 3, 23, 24, 25, 49, 100, 333, 2500" };
     let src = "let s = 7; const rnd = n => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) % n;
         const merged = (a, f) => { if (a.length < 2) return a.slice(); const l = merged(a.slice(0, a.length >> 1), f), r = merged(a.slice(a.length >> 1), f), o = []; let i = 0, j = 0; while (i < l.length && j < r.length) o.push(f(l[i], r[j]) > 0 ? r[j++] : l[i++]); return o.concat(l.slice(i), r.slice(j)) };
         const show = a => a.map(v => Object.is(v, -0) ? '-0' : typeof v === 'object' ? v.k + ':' + v.i : String(v)).join();
@@ -1101,7 +1103,7 @@ fn sort_matches_a_stable_reference() {
             (n, i) => i < n - n / 8 ? i >> 1 : rnd(n), (n, i) => i % 97, (n, i) => (n - i) >> 2, (n, i) => (i >> 8) % 2 ? i : n + i];
         const compare = [(a, b) => a - b, (a, b) => b - a, function (x, y) { return x - y }, (a, b) => a < b ? -1 : a > b ? 1 : 0, (a, b) => a > b, (a, b) => a > b ? 1 : -1];
         const bad = [];
-        for (const n of [0, 1, 2, 3, 23, 24, 25, 49, 100, 333, 2500]) for (let k = 0; k < shapes.length; k++) {
+        for (const n of [SIZES]) for (let k = 0; k < shapes.length; k++) {
             const a = Array.from({ length: n }, (_, i) => shapes[k](n, i));
             for (let f = 0; f < compare.length; f++) {
                 const want = show(merged(a, compare[f]));
@@ -1113,7 +1115,7 @@ fn sort_matches_a_stable_reference() {
             if (show(o.slice().sort(by)) !== show(merged(o, by))) bad.push(['stable', n, k]);
         }
         bad.slice(0, 5).join(';') + bad.length";
-    assert_eq!(ev_in(&mut rt, src), "0");
+    assert_eq!(ev_in(&mut rt, &src.replace("SIZES", sizes)), "0");
     check(&[
         // Lo que no son todo numeros, o lleva NaN, o no es esa resta, se compara llamando.
         ("['10', 9, '1'].sort((a, b) => a - b).join()", "1,9,10"),
