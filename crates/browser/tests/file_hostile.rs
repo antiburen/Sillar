@@ -340,7 +340,12 @@ fn messages_over_the_limits_or_of_another_page_kill_the_renderer() {
 
 #[test]
 fn a_renderer_that_opens_handles_without_end_and_never_answers_does_not_stall_the_browser() {
-    let (mut p, page, _) = start("origen");
+    let (mut p, page, _) = start_with("origen", Arc::new((Mutex::new(usize::MAX), Condvar::new())), |c| {
+        // Pide 5000 de golpe: lo que se mide son los accesos abiertos y lo que se deja sin leer, no
+        // cuantos mensajes caben mientras el navegador, con la maquina cargada, aun no los atiende.
+        c.max_pending = 1 << 20;
+        c.message_burst = 1 << 24;
+    });
     p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
     // De los miles pedidos se abren los del tope.
     pump(&mut p, |p, _| said(p, page, "abiertos "));
