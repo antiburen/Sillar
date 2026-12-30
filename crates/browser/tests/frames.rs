@@ -5157,7 +5157,12 @@ onload = () => {
   f.document.body.textContent = 'sigue';
   f.postMessage('desde-el-hijo', '*');
 };
-onmessage = () => document.title = 'fin ' + log.slice(0, 3).join(';') + ';' + log.slice(3).sort().join(';') + ';' + frames[0].document.body.textContent;
+// Entre los relojes de dos ventanas y un mensaje la norma no fija el orden: se espera a los dos relojes.
+const fin = () => {
+  if (log.filter(x => x.startsWith('reloj')).length < 2) return void setTimeout(fin, 1);
+  document.title = 'fin ' + log.slice(0, 3).join(';') + ';' + log.slice(3).sort().join(';') + ';' + frames[0].document.body.textContent;
+};
+onmessage = fin;
 </script>"##,
     );
     a.page(
