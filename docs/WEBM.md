@@ -23,10 +23,10 @@ Summary:
 Licenses, versions and size (lines of code) come from crates.io as of this study; maturity, conformance and performance
 are what each project claims, not verified here. No code from any of them has been downloaded or copied.
 
-Compatibility with GPL-3.0-only: MIT, BSD-3-Clause and Apache-2.0 are compatible. MIT and BSD require keeping the copyright
-notice and the license text. Apache-2.0 additionally requires keeping the `NOTICE` and marking modified files. MPL-2.0 is
-compatible through its secondary licenses clause (§3.3): derived files remain MPL and the whole can be GPL. A
-"source-available" license or the AGPL are not compatible. All of this would only matter if rule 1 were changed: reading a
+Compatibility with MPL-2.0, the license of Sillar: MIT, BSD-3-Clause and Apache-2.0 are compatible, and those files keep
+their license. MIT and BSD require keeping the copyright notice and the license text. Apache-2.0 additionally requires
+keeping the `NOTICE` and marking modified files. A "source-available" license is not compatible, and GPL or AGPL code
+would put its conditions on the whole browser. All of this would only matter if rule 1 were changed: reading a
 project as a guide and writing our own code does not inherit its license, although it is worth citing it in the code.
 
 ### VP9

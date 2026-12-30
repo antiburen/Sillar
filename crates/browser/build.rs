@@ -85,7 +85,7 @@ fn version_info(v: [u16; 4], text: &str) -> Vec<u8> {
         ("FileDescription", "Sillar"),
         ("FileVersion", text),
         ("InternalName", "sillar"),
-        ("LegalCopyright", "GPL-3.0-only"),
+        ("LegalCopyright", "MPL-2.0"),
         ("OriginalFilename", "sillar.exe"),
         ("ProductName", "Sillar"),
         ("ProductVersion", text),

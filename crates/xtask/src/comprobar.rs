@@ -205,7 +205,7 @@ pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: 
     }
     for (i, l) in texto.lines().take(5).enumerate() {
         if let Some(r) = l.split("SPDX-License-Identifier:").nth(1)
-            && r.trim().trim_end_matches("*/").trim() != "GPL-3.0-only"
+            && r.trim().trim_end_matches("*/").trim() != "MPL-2.0"
         {
             out.push(error(rel, i + 1, "licencia", format!("licencia distinta de la del proyecto: {}", r.trim())));
         }
@@ -741,7 +741,7 @@ mod pruebas {
 
     #[test]
     fn licencias() {
-        assert!(comprobar_archivo("a.rs", b"// SPDX-License-Identifier: GPL-3.0-only\n", &v(), &paq()).is_empty());
+        assert!(comprobar_archivo("a.rs", b"// SPDX-License-Identifier: MPL-2.0\n", &v(), &paq()).is_empty());
         assert_eq!(comprobar_archivo("a.rs", b"// SPDX-License-Identifier: MIT\n", &v(), &paq())[0].regla, "licencia");
     }
 

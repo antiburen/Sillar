@@ -102,7 +102,12 @@ Cómo se han medido las cifras de Linux y cómo repetirlas: [bench/](bench/).
 ## Quién lo escribe
 
 Una persona marca los objetivos y las normas, y decide qué se publica. Los agentes de IA escriben el código y las
-pruebas. En dos semanas: 2.390 commits, 8.601 pruebas propias y 158 millones de tokens, unos 11.700 $ a precio de API.
+pruebas. En dos semanas: 2.391 commits, 8.601 pruebas propias y 158 millones de tokens, unos 11.700 $ a precio de API.
+
+## Participar
+
+Lo más útil que puedes mandarnos es una web que se rompa. También aceptamos pull requests: lee antes
+[CONTRIBUTING.md](CONTRIBUTING.md) (en inglés, con un resumen en español) y abre una incidencia antes de algo grande.
 
 ## Compilarlo
 
@@ -116,6 +121,6 @@ cargo run --release -p sillar
 
 ## Licencia
 
-Copyright (C) 2026 sillar-dev. Software libre bajo la [GNU GPL, versión 3](LICENSE) (`GPL-3.0-only`), sin ninguna
-garantía. Los datos de terceros conservan su licencia; la lista está en [docs/RULES.md](docs/RULES.md). Por ahora no se
-aceptan pull requests; los avisos de fallos, todos bienvenidos.
+Copyright (C) 2026 sillar-dev. Software libre bajo la [Mozilla Public License 2.0](LICENSE), sin ninguna garantía:
+puedes usar sus piezas en tus programas, y los cambios en estos archivos siguen siendo abiertos. Los datos de terceros
+conservan su licencia; la lista está en [docs/RULES.md](docs/RULES.md).

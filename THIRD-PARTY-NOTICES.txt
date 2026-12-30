@@ -1,6 +1,6 @@
 THIRD-PARTY NOTICES FOR SILLAR
 
-Sillar itself is free software under the GNU General Public License, version 3 only (see LICENSE).
+Sillar itself is free software under the Mozilla Public License, version 2.0 (see LICENSE).
 It uses no third-party packages. The executable, sillar.exe, does contain third-party data (tables
 converted into our own source files) and the Rust standard library. This file lists them and carries
 the notices their licenses ask to travel with a binary. They keep their own licenses; nothing here

@@ -90,7 +90,8 @@ Sillar has no telemetry. To try it without touching your normal profile, run fro
 
 To remove Sillar, delete the extracted folder (and the profile folder, if you used one).
 
-License: GPL-3.0-only (see LICENSE). No warranty.
+License: Mozilla Public License 2.0 (see LICENSE). No warranty.
+Source code: https://github.com/sillar-dev/Sillar, at the tag of this version.
 Third-party data and runtime libraries keep their own licenses (see THIRD-PARTY-NOTICES.txt).
 "@
     # CRLF y sin BOM: se abre bien en el Bloc de notas.

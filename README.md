@@ -102,7 +102,12 @@ Found a site that breaks? [Tell us which one](https://github.com/sillar-dev/Sill
 ## Who writes it
 
 One person sets the goals and the rules, and decides what is published. AI agents write the code and the tests. In two
-weeks: 2,390 commits, 8,601 tests of our own and 158 million tokens, about $11,700 at API list prices.
+weeks: 2,391 commits, 8,601 tests of our own and 158 million tokens, about $11,700 at API list prices.
+
+## Take part
+
+A site that breaks is the most useful thing you can send us. Pull requests are welcome too: read
+[CONTRIBUTING.md](CONTRIBUTING.md) first, and open an issue before anything big.
 
 ## Build it
 
@@ -117,6 +122,6 @@ Code comments and the per-area notes are in Spanish.
 
 ## License
 
-Copyright (C) 2026 sillar-dev. Free software under the [GNU GPL, version 3](LICENSE) (`GPL-3.0-only`), with no warranty.
-Third-party data keeps its own licence, listed in [docs/RULES.md](docs/RULES.md). Pull requests are not being accepted
-yet; issues are very welcome.
+Copyright (C) 2026 sillar-dev. Free software under the [Mozilla Public License 2.0](LICENSE), with no warranty: you
+can use its pieces in your own programs, and changes to these files stay open. Third-party data keeps its own licence,
+listed in [docs/RULES.md](docs/RULES.md).

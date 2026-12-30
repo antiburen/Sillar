@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.sillar_dev.Sillar</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-only</project_license>
+  <project_license>MPL-2.0</project_license>
   <name>Sillar</name>
   <summary>Web browser written from scratch</summary>
   <summary xml:lang="es">Navegador web escrito desde cero</summary>
