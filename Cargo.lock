@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "sillar"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar",
  "sillar-cache-wire",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-a11y"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-text",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-anim"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -69,15 +69,15 @@ dependencies = [
 
 [[package]]
 name = "sillar-arch"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-av1"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-cache"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-cache-wire",
  "sillar-crypto",
@@ -90,14 +90,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-cache-wire"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-idb",
 ]
 
 [[package]]
 name = "sillar-canvas"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-gfx",
  "sillar-image",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-capture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-capture",
  "sillar-captureproc",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-captureproc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-media",
  "sillar-protocol",
@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-chrome-a11y"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-a11y",
  "sillar-strings",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-chrome-paint"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-chrome-a11y",
  "sillar-gfx",
@@ -148,11 +148,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-codec"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-codecs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-crypto",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-compose"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-corners",
  "sillar-css",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-compositor"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-wayland",
@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-coord"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-protocol",
  "sillar-sys",
@@ -191,11 +191,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-corners"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-crypto"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-crypto",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-css"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css-syntax",
  "sillar-css-values",
@@ -216,11 +216,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-css-syntax"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-css-values"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-corners",
  "sillar-css-syntax",
@@ -228,11 +228,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-dbus"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dbus",
  "sillar-wayland",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-devices"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-protocol",
  "sillar-sys-devices",
@@ -250,11 +250,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-dom"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-drag"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-html",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-editing"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -277,14 +277,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-encoding"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
 ]
 
 [[package]]
 name = "sillar-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-a11y",
  "sillar-anim",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-a11y"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-a11y",
  "sillar-css",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-controls"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-compose",
  "sillar-css",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-highlight"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-compose",
  "sillar-drag",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-media"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-compose",
  "sillar-css",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-paint"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-compose",
  "sillar-css",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-engine-svg"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -430,22 +430,22 @@ dependencies = [
 
 [[package]]
 name = "sillar-files"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-formvalue"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-strings",
 ]
 
 [[package]]
 name = "sillar-fsaccess"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-fswrite"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-fsaccess",
  "sillar-protocol",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-gfx"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-image",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-gpuhost"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-gpuproc",
  "sillar-host-base",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-gpuproc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-media",
  "sillar-protocol",
@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-headerpolicy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-protocol",
  "sillar-url",
@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-headless"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-host",
  "sillar-image",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-cache",
  "sillar-cache-wire",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-host-base"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-protocol",
  "sillar-sys",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-host-sw"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-html"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-encoding",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-idb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-store",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-image"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-av1",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-instance"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-strings",
  "sillar-sys",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-intl"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js-base",
  "sillar-unicode",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-js"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-intl",
  "sillar-js-base",
@@ -633,11 +633,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-js-base"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-js-compiler"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js-base",
  "sillar-js-syntax",
@@ -645,11 +645,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-js-mem"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-js-syntax"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js-base",
  "sillar-unicode",
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-layout"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-corners",
  "sillar-css",
@@ -668,18 +668,18 @@ dependencies = [
 
 [[package]]
 name = "sillar-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
 ]
 
 [[package]]
 name = "sillar-media"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-mediahost"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-gpuhost",
  "sillar-host-base",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-mediaproc"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codecs",
  "sillar-media",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-net"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-nettiming"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-net",
  "sillar-protocol",
@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-omnibox"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-chrome-paint",
  "sillar-host",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-opfs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-opus"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-sys",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-parked"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-cache",
  "sillar-cache-wire",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-pdf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-pictures"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-gfx",
  "sillar-image",
@@ -802,11 +802,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-pool"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-print"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-compose",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-profile"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-protocol",
@@ -830,26 +830,26 @@ dependencies = [
 
 [[package]]
 name = "sillar-protocol"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-pulse"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-question-guard"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-protocol",
 ]
 
 [[package]]
 name = "sillar-rehearsal"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-renderer"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-drag",
@@ -870,14 +870,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-replace"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
 ]
 
 [[package]]
 name = "sillar-scroll-timeline"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-anim",
  "sillar-css",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-selectors"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css-syntax",
  "sillar-dom",
@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-setup"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-rehearsal",
  "sillar-strings",
@@ -904,14 +904,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-shmem"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
 ]
 
 [[package]]
 name = "sillar-smil"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -920,15 +920,15 @@ dependencies = [
 
 [[package]]
 name = "sillar-store"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-strings"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-svg"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-sw"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-idb",
  "sillar-url",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dbus",
  "sillar-desktop",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-a11y"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-a11y",
  "sillar-strings",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-capture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-sys-ffi",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-devices"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-sys-ffi",
@@ -989,11 +989,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-ffi"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-sys-gpu"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-sys-ffi",
@@ -1001,18 +1001,18 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-jail"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys-ffi",
 ]
 
 [[package]]
 name = "sillar-temporal"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-text"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-unicode",
@@ -1020,25 +1020,25 @@ dependencies = [
 
 [[package]]
 name = "sillar-tls"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
 ]
 
 [[package]]
 name = "sillar-unicode"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-update"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
 ]
 
 [[package]]
 name = "sillar-updater"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-net",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-upgrade"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-rehearsal",
@@ -1064,14 +1064,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-url"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
 ]
 
 [[package]]
 name = "sillar-view-transition"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-css-syntax",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-vp8"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-crypto",
@@ -1091,18 +1091,18 @@ dependencies = [
 
 [[package]]
 name = "sillar-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-shmem",
 ]
 
 [[package]]
 name = "sillar-wayland"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-webapi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-cache",
  "sillar-cache-wire",
@@ -1162,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-audio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codecs",
  "sillar-js",
@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-cache"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-cache-wire",
  "sillar-idb",
@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-canvas"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-js",
@@ -1196,7 +1196,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-capture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-codecs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-coord"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-css",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-credentials"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-js",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-crypto"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-crypto",
  "sillar-js",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-cssom"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-data"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-html",
  "sillar-js",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-decoders"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codecs",
  "sillar-image",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-devices"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-dialogs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-dom"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-html",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-editcontext"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-files"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-fonts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-js",
@@ -1356,7 +1356,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-forms"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -1371,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-frames"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-html",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-fsaccess"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-fullscreen"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-arch",
  "sillar-css",
@@ -1412,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-idb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-idb",
  "sillar-js",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-internals"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-media"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-navigation"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-net"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-html",
  "sillar-js",
@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-perf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-sanitizer"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-html",
@@ -1484,7 +1484,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-scripts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-html",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-streams"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-js",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-svg"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-sw"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-idb",
  "sillar-js",
@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-tasks"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-typedom"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-css-syntax",
@@ -1548,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-view-transition"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-wasm",
@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-webgl"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-dom",
  "sillar-js",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-window"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-js",
@@ -1587,7 +1587,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webapi-ws"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-js",
  "sillar-webapi-core",
@@ -1596,11 +1596,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-webaudio"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-webfonts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-css",
  "sillar-dom",
@@ -1612,7 +1612,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webgl"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-sys-gpu",
@@ -1620,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "sillar-webgl-gpu"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-sys",
  "sillar-sys-gpu",
@@ -1629,11 +1629,11 @@ dependencies = [
 
 [[package]]
 name = "sillar-xkb"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sillar-xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
@@ -1644,4 +1644,4 @@ dependencies = [
 
 [[package]]
 name = "sillar-zoneinfo"
-version = "0.1.1"
+version = "0.1.2"

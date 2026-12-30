@@ -322,6 +322,8 @@ pub struct BrowserWindow {
     pub(crate) lent: crate::reader_keys::Lent,
     /// El desplazamiento de la pagina interna que se pinto la ultima vez.
     pub(crate) painted_scroll: f32,
+    /// Cuanto se podia desplazar.
+    pub(crate) page_reach: f32,
     /// Una pagina ocupa toda la ventana (`requestFullscreen`).
     pub page_fullscreen: Option<PageFullscreen>,
     /// Sin ventana a la vista: la pagina sola, de este tamano.
@@ -423,6 +425,7 @@ impl BrowserWindow {
             reader: crate::reader::Reader::detached(),
             lent: Default::default(),
             painted_scroll: 0.0,
+            page_reach: 0.0,
             page_fullscreen: None,
             bare: None,
             test_fullscreen: false,
@@ -796,8 +799,9 @@ impl BrowserWindow {
                 }
                 if inside {
                     if ours {
+                        let reach = self.page_reach;
                         let t = self.tab_mut();
-                        t.scroll = (t.scroll - delta_y * 60.0).max(0.0);
+                        t.scroll = (t.scroll - delta_y * 60.0).min(reach).max(0.0);
                         self.redraw();
                     } else if self.page_input_allowed() {
                         let (cx, cy) = self.content_point(*x, *y);

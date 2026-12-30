@@ -13,6 +13,7 @@ use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
 use sillar_chrome_a11y::{Look, Role, States};
 use sillar_gfx::{Color, Rect};
+use std::cell::Cell;
 
 mod about;
 mod local_files;
@@ -30,12 +31,19 @@ pub(crate) struct Pg<'a, 'b, 'c> {
     hover: Option<Hit>,
     base: usize,
     _w: &'c BrowserWindow,
+    /// Hasta donde llega lo dibujado, desde el inicio de la pagina.
+    end: Cell<f32>,
 }
 
 impl Pg<'_, '_, '_> {
     /// Rectangulo de pagina (y relativa al inicio) a pantalla.
     fn r(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        self.reach(y + h);
         Rect::new(x, y + self.oy, w, h)
+    }
+    /// La pagina llega al menos hasta `y`.
+    fn reach(&self, y: f32) {
+        self.end.set(self.end.get().max(y));
     }
     /// Con un lector escuchando, tambien lo que queda a unas pantallas: asi puede llegar a ello.
     fn visible(&self, r: &Rect) -> bool {
@@ -151,12 +159,15 @@ fn host_of(u: &str) -> String {
     sillar_url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| u.to_string())
 }
 
-/// Dibuja la pagina interna o de error de la pestana activa en `c`.
-pub fn paint(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, c: Rect, actions: &mut Vec<PageAction>) {
+/// Dibuja la pagina interna o de error de la pestana activa en `c`. Devuelve cuanto se puede
+/// desplazar.
+pub fn paint(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, c: Rect, actions: &mut Vec<PageAction>) -> f32 {
+    /// Lo que queda libre tras lo ultimo.
+    const MARGIN: f32 = 24.0;
     let tab = w.tab();
     p.rect(c, t.content);
     p.b.push_clip_rect(c);
-    let mut g = Pg { p: &mut *p, t, c, oy: c.y - tab.scroll, actions, hover: w.hover, base: 0, _w: w };
+    let mut g = Pg { p: &mut *p, t, c, oy: c.y - tab.scroll, actions, hover: w.hover, base: 0, _w: w, end: Cell::new(0.0) };
     match &tab.view {
         View::Internal(Internal::NewTab) => new_tab(&mut g, w, sh),
         View::Internal(Internal::History) => history(&mut g, w, sh),
@@ -179,7 +190,9 @@ pub fn paint(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, c: Rect, acti
         }
         View::Blank | View::Web => {}
     }
+    let end = g.end.get();
     p.b.pop_clip();
+    (end + MARGIN - c.h).max(0.0)
 }
 
 fn column(c: Rect, max: f32) -> (f32, f32) {
@@ -205,7 +218,8 @@ fn new_tab(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         let r = g.r(x, 170.0, cw, 36.0);
         g.p.text_in(s::INCOGNITO_TITLE, r, 24.0, t.text, false, Align::Center);
         let y = 230.0 + g.oy;
-        g.p.paragraph(s::INCOGNITO_TEXT, x, y, cw, 13.0, t.text_dim, 21.0);
+        let h = g.p.paragraph(s::INCOGNITO_TEXT, x, y, cw, 13.0, t.text_dim, 21.0);
+        g.reach(230.0 + h);
         return;
     }
     let top = (c.h * 0.18).clamp(40.0, 180.0);

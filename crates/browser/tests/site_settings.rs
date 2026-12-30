@@ -251,3 +251,31 @@ fn zoom_is_kept_per_site_and_incognito_keeps_its_own_in_memory() {
     assert_eq!(zooms, ["1.00", "1.10", "1.10", "1.25", "1.25", "1.10", "1.10"], "{informed} {log}");
     assert_eq!(kept, 1.1);
 }
+
+/// La rueda no pasa del final de una pagina interna: por mucho que se baje se ve lo ultimo, y la
+/// primera muesca hacia arriba ya la mueve.
+#[test]
+fn the_wheel_stops_at_the_end_of_an_internal_page() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let dir = fresh_dir("final");
+    let shot = |name: &str| format!("capturar {}\n", dir.join(name).display());
+    let script = format!(
+        "esperar 300\n{}rueda 450 400 -400\nesperar 300\n{}rueda 450 400 -400\nesperar 300\n{}rueda 450 400 1\nesperar 300\n{}\
+         navegar sillar://newtab/\nesperar 300\n{}rueda 450 400 -40\nesperar 300\n{}salir\n",
+        shot("arriba.png"),
+        shot("final.png"),
+        shot("mas.png"),
+        shot("vuelta.png"),
+        shot("corta.png"),
+        shot("corta2.png")
+    );
+    let (_, log) = run_in(&dir, &script);
+    let file = |name: &str| std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}\n{log}"));
+    assert!(file("arriba.png") != file("final.png"), "no se desplaza");
+    assert!(file("final.png") == file("mas.png"), "sigue bajando tras el final");
+    assert!(file("mas.png") != file("vuelta.png"), "hay que deshacer lo bajado de mas");
+    assert!(file("corta.png") == file("corta2.png"), "una pagina que cabe entera se desplaza");
+    let _ = std::fs::remove_dir_all(&dir);
+}

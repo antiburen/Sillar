@@ -460,13 +460,14 @@ impl BrowserWindow {
             _ => {
                 let mut pa = Vec::new();
                 // Tras un dialogo la pagina no se puede usar: el lector tampoco la ve.
-                if tab.dialog.is_some() {
-                    p.unseen(|p| crate::pages::paint(p, self, sh, t, c, &mut pa));
+                let reach = if tab.dialog.is_some() {
+                    p.unseen(|p| crate::pages::paint(p, self, sh, t, c, &mut pa))
                 } else {
                     self.open_part(p, Part::Page);
-                    crate::pages::paint(p, self, sh, t, c, &mut pa);
+                    let reach = crate::pages::paint(p, self, sh, t, c, &mut pa);
                     p.close();
-                }
+                    reach
+                };
                 actions.extend(pa);
                 // Las filas cambian al desplazar y desde fuera (otra ventana, una importacion): el
                 // foco del teclado sigue a lo suyo, no a su puesto. Si ya no esta sin haberse
@@ -481,6 +482,12 @@ impl BrowserWindow {
                     self.page_focus = sillar_chrome_a11y::follow_item(old, f, actions, same, |a| self.reader_row(a), !gone);
                 }
                 self.painted_scroll = self.tab().scroll;
+                self.page_reach = reach;
+                // La pagina ha menguado o la ventana ha crecido: no se queda mas alla del final.
+                if self.painted_scroll > reach {
+                    self.tab_mut().scroll = reach;
+                    self.redraw();
+                }
                 if let Some(f) = self.page_focus
                     && let Some((r, _)) = p.hits.iter().find(|(_, h)| *h == Hit::Page(f)).copied()
                 {
