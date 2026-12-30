@@ -63,6 +63,27 @@ fn a_foreign_frame_that_is_not_shown_has_no_frames_but_is_not_hidden() {
     assert_eq!(t.js(STATE), "visible false 1 1 0 ro");
 }
 
+/// Quien lo contiene puede darle otro tamano con el documento ya cargado: sigue siendo ajeno.
+#[test]
+fn a_foreign_frame_that_changes_size_is_still_foreign() {
+    let mut t = unseen("https://hijo.test");
+    t.page.resize(&mut t.host, 90, 70, 1.0);
+    for _ in 0..8 {
+        t.tick(50);
+    }
+    assert_eq!(t.js("frames_"), "0");
+    // Tampoco se queda con el foco ni sabe cuanto mide la pestana.
+    t.page.set_visibility(&mut t.host, true, false);
+    t.js("var i = document.createElement('input'); i.autofocus = true; document.body.append(i);
+        var root = 'nada'; new IntersectionObserver(e => root = String(e[0].rootBounds)).observe(a)");
+    for _ in 0..8 {
+        t.tick(50);
+        t.paint();
+    }
+    assert_eq!(t.js("[frames_, document.activeElement.tagName].join(' ')"), "1 BODY");
+    assert_ne!(t.js("root"), "[object DOMRect]");
+}
+
 #[test]
 fn the_tab_state_reaches_every_document_of_the_tab() {
     let mut t = Test::scripted();

@@ -1187,7 +1187,9 @@ impl Page {
 
     fn env_changed(&mut self, host: &mut dyn Host) {
         if let Some(d) = &mut self.doc {
-            let env = Env { scripting: d.view.env.scripting, ..self.env.clone() };
+            // Lo que se decidio al empezar el documento, que la pagina no sabe.
+            let Env { scripting, autofocus_denied, foreign_to_top, .. } = d.view.env;
+            let env = Env { scripting, autofocus_denied, foreign_to_top, ..self.env.clone() };
             // El tamano en px CSS: tambien lo cambia el zoom, y no lo cambia pasar a un monitor con
             // otra escala en el que la ventana mide lo mismo.
             let resized = env.css_size() != d.view.env.css_size();

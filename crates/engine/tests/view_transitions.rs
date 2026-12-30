@@ -148,10 +148,17 @@ fn the_frozen_screen_does_not_move() {
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    // Sin transicion, el GIF cambia solo.
+    // Sin transicion, el GIF cambia solo. El fotograma siguiente tambien viene de otro hilo.
     let first = at(&mut t, 50, 75);
-    t.tick(100);
-    let second = at(&mut t, 50, 75);
+    let mut second = first;
+    for _ in 0..200 {
+        t.tick(100);
+        second = at(&mut t, 50, 75);
+        if second != first {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(first != second && [RED, BLUE].contains(&first) && [RED, BLUE].contains(&second), "{first:?} {second:?}");
     t.js("t = document.startViewTransition(() => new Promise(r => release = r))");
     turns(&mut t, 3, 16);
