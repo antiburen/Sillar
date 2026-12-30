@@ -235,19 +235,33 @@ impl Doc {
         };
         super::hints::connection_hint(&mut self.hinted, host, &rel, &url, e.attr("crossorigin"));
         let (cors, policy) = (e.attr("crossorigin").map(str::to_string), e.attr("referrerpolicy").map(str::to_string));
+        // Cada palabra de `rel` se procesa por su cuenta: tras precargar, `rel="preload stylesheet"`
+        // aplica ademas la hoja, que reclama lo pedido (y avisa las dos veces, como Chrome).
+        let sheet = has("stylesheet");
         if has("modulepreload") {
             self.js(|w| w.preload_module(n));
-            return self.drain(host);
+            self.drain(host);
+            if !sheet {
+                return;
+            }
         }
+        let doc = self.dom.doc();
+        let Some(e) = doc.element(n) else { return };
         // `<link rel=preload as=...>`: se pide y avisa con `load` o `error` (los cargadores de
         // modulos AMD esperan ese `load` para insertar el `<script>`). Sin `as` valido, nada.
         // El destino de `as` es el que juzga la CSP; `crossorigin` y `referrerpolicy`, los del enlace.
         if has("preload") {
-            let Some(dest) = preload_destination(e.attr("as").unwrap_or("")) else { return };
-            let priority = Priority::hint(e.attr("fetchpriority")).unwrap_or_default();
-            let req = self.preload_request(&url, dest, cors.as_deref(), policy.as_deref(), priority);
-            return self.start(host, req, Fetch::Preload(Some(n), false));
+            if let Some(dest) = preload_destination(e.attr("as").unwrap_or("")) {
+                let priority = Priority::hint(e.attr("fetchpriority")).unwrap_or_default();
+                let req = self.preload_request(&url, dest, cors.as_deref(), policy.as_deref(), priority);
+                self.start(host, req, Fetch::Preload(Some(n), false));
+            }
+            if !sheet {
+                return;
+            }
         }
+        let doc = self.dom.doc();
+        let Some(e) = doc.element(n) else { return };
         // Una hoja alternativa no se aplica, pero Chrome la pide y `load` la espera.
         if has("stylesheet") && has("alternate") && !scoped && e.attr("disabled").is_none() {
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());

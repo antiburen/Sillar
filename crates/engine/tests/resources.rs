@@ -732,6 +732,38 @@ fn preloads_keep_the_referrer_policy() {
     assert_eq!(policy(&t, "/y.png"), [Some(ReferrerPolicy::Origin)]);
 }
 
+/// Cada palabra de `rel` cuenta: la hoja se precarga y se aplica, con una sola peticion.
+#[test]
+fn a_link_that_preloads_its_own_stylesheet_applies_it() {
+    let mut t = Test::scripted();
+    let links = [
+        ("a", "preload stylesheet", "as=style"),
+        ("b", "stylesheet preload", "as=nada"),
+        ("c", "preload stylesheet", ""),
+        ("d", "modulepreload stylesheet", ""),
+        ("e", "preload stylesheet", "as=style disabled"),
+        ("f", "preload", "as=style"),
+    ];
+    let mut html = String::from("<!DOCTYPE html><head><script>const n = {}, c = k => n[k] = (n[k] || 0) + 1</script>");
+    for (id, rel, rest) in links {
+        t.resource(&format!("https://example.test/dir/{id}.css"), "text/css", format!("#{id}{{height:70px}}"));
+        html += &format!("<link rel='{rel}' {rest} href={id}.css onload=\"c('{id}')\">");
+    }
+    html += "</head>";
+    for (id, ..) in links {
+        html += &format!("<p id={id} style='margin:0'></p>");
+    }
+    t.load(&html);
+    t.settle().tick(1);
+    t.settle().tick(1);
+    let heights = links.map(|(id, ..)| t.rect(id)[3]);
+    assert_eq!(heights, [70.0, 70.0, 70.0, 70.0, 0.0, 0.0]);
+    for id in ["a", "b", "c", "e", "f"] {
+        assert_eq!(t.urls().iter().filter(|u| u.ends_with(&format!("/{id}.css"))).count(), 1, "{id}");
+    }
+    assert_eq!(t.js("'' + n.a + n.b + n.c + n.e + n.f"), "21111");
+}
+
 /// `<link rel=preload>` se juzga con la directiva del destino de su `as`: lo negado no sale y la
 /// pagina recibe `error`; lo admitido sale con sus listas.
 #[test]

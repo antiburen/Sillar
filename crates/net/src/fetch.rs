@@ -760,7 +760,7 @@ impl Fetcher {
         }
         // Un rango se cuenta sobre el cuerpo tal cual: sin compresion (Fetch, 4.5). Si no, lo
         // mismo que Chrome.
-        let encoding = if self.author_headers.contains("range") { "identity" } else { "gzip, deflate, br, zstd" };
+        let encoding = if self.author_headers.contains("range") { "identity" } else { crate::decode::ACCEPTED };
         h.append("accept-encoding", encoding);
         if !self.author_headers.contains("accept-language") && !cfg.accept_language.is_empty() {
             h.append("accept-language", &cfg.accept_language);

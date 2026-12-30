@@ -1,6 +1,6 @@
 //! Cajas flexibles (CSS Flexbox, nivel 1).
 
-use crate::calc_size::is_content_size;
+use crate::calc_size::{is_auto, is_content_size};
 use crate::engine::{Engine, Margins, margins, padding, ratio_of, rtl};
 use crate::fragment::*;
 use crate::gaps::{self, FlexAxes, FlexLine};
@@ -303,7 +303,7 @@ impl Engine<'_> {
                 let (cs_m, ce_m) = if ax.row { (it.m.t, it.m.b) } else { (it.m.l, it.m.r) };
                 let stretch = it.align == AlignKind::Stretch && cs_m.is_some() && ce_m.is_some() && self.auto_cross(&it.st, ax.row, cb_h);
                 if stretch && ax.row {
-                    let h = (size - it.cm).max(0.0);
+                    let h = self.calc_auto_height(it.bx, &Constraint::new(it.main, iw, cb_h), (size - it.cm).max(0.0));
                     let h = snap(self.clamp_height(it.bx, h, iw, cb_h));
                     if (h - it.cross).abs() > 0.001 || self.t.b(it.bx).is(PCT_KIDS) {
                         let con = Constraint::new(it.main, iw, cb_h).height(Some(h));
@@ -312,8 +312,9 @@ impl Engine<'_> {
                     }
                 }
                 if stretch && !ax.row && ax.wrap {
-                    let w = (size - it.cm).max(0.0);
-                    let w = self.clamp_width(it.bx, w, iw, w);
+                    let avail = (size - it.cm).max(0.0);
+                    let w = self.calc_auto_width(it.bx, avail, iw);
+                    let w = self.clamp_width(it.bx, w, iw, avail);
                     let soft = cb_h.is_none();
                     let con = Constraint { soft, ..Constraint::new(w, iw, cb_h) };
                     it.frag = self.layout(it.bx, &con.height(Some(it.main)));
@@ -445,9 +446,8 @@ impl Engine<'_> {
     fn auto_cross(&self, st: &ComputedStyle, row: bool, cb_h: Option<f32>) -> bool {
         let s = if row { &st.layout.height } else { &st.layout.width };
         match s {
-            Size::Auto => true,
             Size::Length(l) => row && l.has_percent() && cb_h.is_none(),
-            _ => false,
+            s => is_auto(s),
         }
     }
 
@@ -529,7 +529,10 @@ impl Engine<'_> {
         if ax.row {
             // Alto definido del que deducir el ancho por la proporcion.
             let tall = self.definite_height(c, iw, ih).or(match cross {
-                Some(h) if stretch && !ax.wrap => Some(self.clamp_height(c, (h - u.ver()).max(0.0), iw, ih)),
+                Some(h) if stretch && !ax.wrap => {
+                    let h = self.calc_auto_height(c, &Constraint::new(avail_w, iw, ih), (h - u.ver()).max(0.0));
+                    Some(self.clamp_height(c, h, iw, ih))
+                }
                 _ => None,
             });
             let by_ratio = match (ratio, tall) {
@@ -574,7 +577,8 @@ impl Engine<'_> {
             it.min = it.min.max(edges.hor());
         } else {
             it.width = if stretch && !ax.wrap {
-                self.clamp_width(c, avail_w, iw, avail_w)
+                let w = self.calc_auto_width(c, avail_w, iw);
+                self.clamp_width(c, w, iw, avail_w)
             } else if replaced {
                 self.replaced_size(c, iw, ih, avail_w).0
             } else {

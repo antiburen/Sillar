@@ -21,21 +21,43 @@ pub(crate) struct BodyDecoder {
     produced: u64,
 }
 
+/// Lo que se pide en `Accept-Encoding`.
+pub(crate) const ACCEPTED: &str = "gzip, deflate, br, zstd";
+
+enum Coding {
+    Known(Format),
+    Identity,
+    Unknown,
+}
+
+/// Una codificacion de `Content-Encoding`: la unica lista de las que se saben deshacer.
+fn coding(name: &str) -> Coding {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "gzip" | "x-gzip" => Coding::Known(Format::HttpGzip),
+        "deflate" => Coding::Known(Format::HttpDeflate),
+        "br" => Coding::Known(Format::Brotli),
+        "zstd" => Coding::Known(Format::Zstd),
+        "identity" | "" => Coding::Identity,
+        _ => Coding::Unknown,
+    }
+}
+
+/// Si [`BodyDecoder`] entrega el cuerpo de estas cabeceras ya sin comprimir.
+pub(crate) fn undoes(headers: &Headers) -> bool {
+    headers.get_list("content-encoding").iter().all(|c| !matches!(coding(c), Coding::Unknown))
+}
+
 impl BodyDecoder {
     /// `limit`: bytes maximos del cuerpo ya descomprimido.
     pub(crate) fn new(headers: &Headers, limit: u64) -> Result<BodyDecoder, NetError> {
         let mut formats = Vec::new();
         for c in headers.get_list("content-encoding") {
-            let f = match c.to_ascii_lowercase().as_str() {
-                "gzip" | "x-gzip" => Format::HttpGzip,
-                "deflate" => Format::HttpDeflate,
-                "br" => Format::Brotli,
-                "zstd" => Format::Zstd,
-                "identity" => continue,
+            match coding(&c) {
+                Coding::Known(f) => formats.push(f),
+                Coding::Identity => {}
                 // Codificacion desconocida: el cuerpo se entrega tal cual, como hace Chromium.
-                _ => return Ok(BodyDecoder { stages: Vec::new(), formats: Vec::new(), limit, produced: 0 }),
-            };
-            formats.push(f);
+                Coding::Unknown => return Ok(BodyDecoder { stages: Vec::new(), formats: Vec::new(), limit, produced: 0 }),
+            }
         }
         if formats.len() > MAX_CODINGS {
             return Err(NetError::Decode("demasiadas codificaciones".into()));

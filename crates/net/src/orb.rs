@@ -137,8 +137,7 @@ fn essence(ct: Option<&str>) -> Option<String> {
 /// Decision por la cabecera de una respuesta opaca.
 pub fn start(status: u16, headers: &crate::Headers) -> Start {
     // Un cuerpo con una codificacion que no se deshace no se puede olfatear.
-    let known = |c: &str| matches!(c.trim().to_ascii_lowercase().as_str(), "" | "identity" | "gzip" | "x-gzip" | "deflate" | "br");
-    if !headers.get_list("content-encoding").iter().all(|c| known(c)) {
+    if !crate::decode::undoes(headers) {
         return Start::Block;
     }
     // Las respuestas parciales opacas no son para un renderer (los medios van por otra ruta).
@@ -441,6 +440,20 @@ mod tests {
             h.append(n, v);
         }
         h
+    }
+
+    /// Todo lo que se pide comprimido se sabe mirar; lo que no se deshace, no.
+    #[test]
+    fn every_accepted_encoding_is_let_through() {
+        for encoding in crate::decode::ACCEPTED.split(", ").chain(["identity", "x-gzip", "BR", "gzip, zstd"]) {
+            for kind in ["text/css", "text/javascript"] {
+                let got = start(200, &headers(&[("Content-Type", kind), ("Content-Encoding", encoding)]));
+                assert_eq!(got, Start::Allow, "{kind} {encoding}");
+            }
+        }
+        for encoding in ["compress", "gzip, otra"] {
+            assert_eq!(start(200, &headers(&[("Content-Type", "text/css"), ("Content-Encoding", encoding)])), Start::Block, "{encoding}");
+        }
     }
 
     /// Decision completa para un cuerpo entregado en trozos de `chunk` bytes.

@@ -142,3 +142,38 @@ fn anchor_sizes_work_inside_calc_size() {
         assert_eq!(t.js(&format!("{id}.getBoundingClientRect().{what}")), want, "{id}");
     }
 }
+
+/// Sobre `auto`, se estira donde lo haria `auto` y la cuenta va despues (medido con Chrome).
+#[test]
+fn calc_size_on_auto_stretches_like_auto() {
+    let mut t = Test::scripted();
+    let empty = "<div style='container-type: inline-size'>a</div>";
+    let grid = "<div style='display: grid; grid-template-columns: 100px 1fr'><b></b>";
+    t.load(&format!(
+        "<!DOCTYPE html><style>body {{ margin: 0; width: 400px; font: 16px/18px serif }} .c {{ width: calc-size(auto, size) }} .h {{ width: calc-size(auto, size / 2) }}\
+         .t {{ height: calc-size(auto, size) }} .u {{ height: calc-size(auto, size / 2) }}</style>\
+         {grid}<div id=a class=c>{empty}</div></div>{grid}<div id=b class=h>{empty}</div></div>\
+         <div style='display: flex; flex-direction: column'><div id=c class=c>{empty}</div></div>\
+         <div style='display: flex; flex-flow: column wrap'><div id=d class=h>{empty}</div></div>\
+         <div style='display: flex; height: 60px'><div id=e class=t style='width: 20px'></div><div id=f class=u style='width: 20px'></div></div>\
+         <div style='display: grid; height: 60px'><div id=g class=t></div></div><div style='display: grid; height: 60px'><div id=h class=u></div></div>\
+         <div style='position: relative; height: 50px'><div id=i class='c u' style='position: absolute; inset: 0 20px 10px 10px'>a</div></div>\
+         <div style='display: grid; height: 60px'><div id=j class=t style='align-self: start'>a</div></div>"
+    ));
+    t.settle().tick(16);
+    let size = |t: &mut Test, id: &str| t.js(&format!("(r => r.width + 'x' + r.height)({id}.getBoundingClientRect())"));
+    for (id, want) in [
+        ("a", "300x18"),
+        ("b", "150x18"),
+        ("c", "400x18"),
+        ("d", "200x18"),
+        ("e", "20x60"),
+        ("f", "20x30"),
+        ("g", "400x60"),
+        ("h", "400x30"),
+        ("i", "370x20"),
+        ("j", "400x18"),
+    ] {
+        assert_eq!(size(&mut t, id), want, "{id}");
+    }
+}

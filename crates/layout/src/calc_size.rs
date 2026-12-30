@@ -117,6 +117,15 @@ impl Engine<'_> {
     }
 }
 
+/// `auto`, o `calc-size()` sobre `auto`: se estira donde `auto` lo haria.
+pub(crate) fn is_auto(s: &Size) -> bool {
+    match s {
+        Size::Auto => true,
+        Size::Calc(c) => c.keyword() == Some(Size::Auto),
+        _ => false,
+    }
+}
+
 /// El tamano de una palabra clave de contenido.
 pub(crate) fn is_content_size(s: &Size) -> bool {
     matches!(s, Size::MinContent | Size::MaxContent | Size::FitContent)

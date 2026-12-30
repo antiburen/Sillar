@@ -1,5 +1,6 @@
 //! Rejillas (CSS Grid, nivel 1): tamano de las pistas y alineacion.
 
+use crate::calc_size::is_auto;
 use crate::engine::{Engine, margins, padding, ratio_of, rtl};
 use crate::flex::{distribute, self_align};
 use crate::fragment::*;
@@ -891,7 +892,7 @@ impl Engine<'_> {
             AlignKind::Normal | AlignKind::Auto => !self.keeps_size(i.bx),
             _ => false,
         };
-        (a, fill && !auto && i.st.layout.width == Size::Auto)
+        (a, fill && !auto && is_auto(&i.st.layout.width))
     }
 
     fn item_width(&mut self, i: &Item, st: &ComputedStyle, aw: f32, ah: Option<f32>) -> f32 {
@@ -901,7 +902,8 @@ impl Engine<'_> {
             return self.replaced_size(i.bx, aw, ah, avail).0;
         }
         if stretch {
-            return self.clamp_width(i.bx, avail, aw, avail);
+            let w = self.calc_auto_width(i.bx, avail, aw);
+            return self.clamp_width(i.bx, w, aw, avail);
         }
         self.used_width(i.bx, avail, true, (aw, ah))
     }
@@ -919,9 +921,14 @@ impl Engine<'_> {
         let stretch = align.kind == AlignKind::Stretch
             && m.t.is_some()
             && m.b.is_some()
-            && i.st.layout.height == Size::Auto
+            && is_auto(&i.st.layout.height)
             && !(normal && (replaced || ratio_of(&i.st).is_some()));
-        let h = if stretch { Some(snap(self.clamp_height(i.bx, (ah - u.ver()).max(0.0), aw, Some(ah)))) } else { self.item_height(i.bx, aw, Some(ah)) };
+        let h = if stretch {
+            let h = self.calc_auto_height(i.bx, &Constraint::new(w, aw, Some(ah)), (ah - u.ver()).max(0.0));
+            Some(snap(self.clamp_height(i.bx, h, aw, Some(ah))))
+        } else {
+            self.item_height(i.bx, aw, Some(ah))
+        };
         let frag = self.layout(i.bx, &Constraint::new(w, aw, Some(ah)).height(h));
         let f = self.f.get(frag);
         let (fw, fh) = (f.w, f.h);

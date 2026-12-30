@@ -1,7 +1,7 @@
 //! Posicionamiento relativo, absoluto y fijo, y fragmento raiz del viewport.
 
 use crate::anchor;
-use crate::calc_size::is_content_size;
+use crate::calc_size::{is_auto, is_content_size};
 use crate::engine::{Engine, margins, ratio_of, rtl};
 use crate::fragment::*;
 use crate::geom::{Rect, snap};
@@ -380,12 +380,13 @@ impl Engine<'_> {
                 }
         };
         let fill_w = l.width == Size::Auto && stretches(&hor);
-        let fill_h = l.height == Size::Auto && stretches(&ver) || kind == Kind::Replaced && l.height == Size::Stretch;
+        let fill_h = is_auto(&l.height) && stretches(&ver) || kind == Kind::Replaced && l.height == Size::Stretch;
         let mut h = self.definite_height(o.bx, cb.w, cs.1);
         // Con proporcion, el alto solo se estira si no lo da el ancho.
         let by_ratio = ratio_of(&st).is_some() && ver.align.kind != AlignKind::Stretch;
         if h.is_none() && fill_h && !by_ratio {
-            h = Some(self.clamp_height(o.bx, ver.available(), cb.w, cs.1));
+            let filled = self.calc_auto_height(o.bx, &Constraint::new(0.0, cb.w, cs.1), ver.available());
+            h = Some(self.clamp_height(o.bx, filled, cb.w, cs.1));
         }
         // `stretch` llena el hueco que dejan los desplazamientos, no el bloque contenedor entero
         // (CSS Sizing 4, 6.1).
@@ -399,7 +400,7 @@ impl Engine<'_> {
             h = Some(of(&l.min_height).map_or(v, |m| v.max(m)));
         }
         // Con un limite que mide el contenido, el alto lo decide quien coloca el contenido.
-        if kind == Kind::Block && l.height != Size::Auto && (is_content_size(&l.min_height) || is_content_size(&l.max_height)) {
+        if kind == Kind::Block && !is_auto(&l.height) && (is_content_size(&l.min_height) || is_content_size(&l.max_height)) {
             h = None;
         }
         let avail = hor.available();
