@@ -170,6 +170,13 @@ const LAUNCH_ATTEMPTS: u32 = 4;
 /// Bytes de `navigation.state` del destino que viajan con `Swap`.
 const MAX_SWAP_STATE: usize = 64 << 10;
 
+/// [`HostConfig::frame_processes`] segun la memoria del equipo: uno por cada 128 MiB, entre 32 y 128.
+/// Una portada con publicidad pasa de 30 sitios, y los que no se ven suelen ir delante: con un tope
+/// corto dejaban en blanco el video y los anuncios que si se ven.
+fn frame_processes_for(ram: u64) -> usize {
+    (ram / (128 << 20)).clamp(32, 128) as usize
+}
+
 impl Default for HostConfig {
     fn default() -> Self {
         let ram = sillar_sys::system::memory_status().map_or(8 << 30, |m| m.total_physical);
@@ -197,7 +204,7 @@ impl Default for HostConfig {
             user_activation: USER_ACTIVATION,
             upload_budget: crate::uploads::BUDGET,
             upload_stall: Duration::from_secs(30),
-            frame_processes: 24,
+            frame_processes: frame_processes_for(ram),
             frame_load_priority: Duration::from_secs(30),
             gpu: gpu::GpuConfig::default(),
             launch_failures: 0,

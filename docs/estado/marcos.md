@@ -19,9 +19,9 @@ navegación vuelve a contar. Después sí, salvo el de un documento sin su orige
 en el proceso de ella. Con prioridad ociosa y el equipo ocupado tardaban más de 10 s en cargar. Chromium sube a la vez todos
 los marcos de la pestaña activa mientras ella carga, no marco a marco.
 
-Límites: 256 marcos por documento y por pestaña, 12 niveles y 24 procesos de marcos por pestaña. Pasado ese tope, un marco que
-necesite un proceso nuevo se queda en blanco; uno sin su origen entra en otro proceso aislado de la pestaña (el de su sitio o,
-si no hay, el que menos documentos lleve) y, si no hay ninguno, se abre uno más, el 25. **Pasado el tope pueden convivir en un
+Límites: 256 marcos por documento y por pestaña, 12 niveles y de 32 a 128 procesos de marcos por pestaña (uno por
+cada 128 MB de memoria del equipo). Pasado ese tope, un marco que necesite un proceso nuevo se queda en blanco; uno sin su origen entra en otro proceso aislado de la pestaña (el de su sitio o,
+si no hay, el que menos documentos lleve) y, si no hay ninguno, se abre uno más. **Pasado el tope pueden convivir en un
 proceso documentos aislados de sitios distintos**, nunca con uno que tenga su origen.
 
 El documento inicial de un marco en blanco (sin `src` o con `about:blank`, sin `srcdoc`) existe en cuanto el elemento entra en el
