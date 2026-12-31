@@ -24,7 +24,7 @@ pub fn html_mask(
     let mut r = Renderer::detached(doc, styles, shaper, (w, h));
     r.ids = Ids::around(doc, node);
     r.shared = shared;
-    let mask = r.ids.get(id).filter(|m| doc.element(*m).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"mask"))?;
+    let mask = r.target(id).filter(|m| doc.element(*m).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"mask"))?;
     r.pics = std::mem::take(pics);
     let state = r.inherited_state(mask);
     r.mask_content(mask, Rect::new(0.0, 0.0, w, h), state.font_size, 0);
@@ -38,7 +38,7 @@ impl Renderer<'_> {
     pub(super) fn mask_of(&self, n: NodeId) -> Option<NodeId> {
         let from_sheet = self.computed(n).and_then(|s| s.mask.mask_image.first().and_then(|i| reference_id(&format!("url({})", i.url()?.url))));
         let id = from_sheet.or_else(|| reference_id(&self.prop(n, "mask")?))?;
-        let m = self.ids.get(&id)?;
+        let m = self.target(&id)?;
         self.doc.element(m).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"mask").then_some(m)
     }
 

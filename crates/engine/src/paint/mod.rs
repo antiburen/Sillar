@@ -34,8 +34,73 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// `<svg>` convertido: generaciones de estilos, del documento y de sus animaciones, tamano y lista.
-type Vector = ((u64, u64, u64), (u32, u32), Arc<DisplayList>, Foreign);
+/// `<svg>` convertido.
+struct Vector {
+    /// Generaciones de estilos, del documento y de sus animaciones SMIL.
+    key: (u64, u64, u64),
+    /// Ancho, alto, pixeles por unidad y esquema oscuro.
+    shape: (u32, u32, u32, bool),
+    list: Arc<DisplayList>,
+    foreign: Foreign,
+    /// De que depende, para saber si un cambio en otra parte del documento lo deja igual; `None` si
+    /// puede cambiar sin que cambie nada de eso (imagenes).
+    deps: Option<Deps>,
+}
+
+/// Lo que mira la conversion de un `<svg>`.
+struct Deps {
+    /// Las referencias por `id` que siguio y a que llevaron.
+    refs: Vec<(Box<str>, Option<NodeId>)>,
+    /// Los nodos del `<svg>` y de lo que cita, con el estilo de cada elemento.
+    styles: Vec<(NodeId, Option<Rc<ComputedStyle>>)>,
+}
+
+/// Nodos que se vigilan por `<svg>`: con mas, se convierte en cada cambio del documento.
+const MAX_DEPS: usize = 4096;
+
+/// El estilo con el que `sillar-svg` mira `n`, tenga caja o no.
+fn svg_style(v: &View, n: NodeId) -> Option<Rc<ComputedStyle>> {
+    v.styles.style(n).or_else(|| v.svg_hidden.1.get(&n).cloned())
+}
+
+impl Deps {
+    fn of(v: &View, doc: &Document, svg: NodeId, refs: Vec<(Box<str>, Option<NodeId>)>) -> Option<Deps> {
+        let mut styles = Vec::new();
+        let inside = |n: NodeId| std::iter::once(n).chain(doc.ancestors(n)).any(|a| a == svg);
+        let cited = refs.iter().filter_map(|r| r.1).filter(|&t| !inside(t));
+        for root in std::iter::once(svg).chain(cited) {
+            for n in std::iter::once(root).chain(doc.descendants(root)) {
+                if styles.len() == MAX_DEPS {
+                    return None;
+                }
+                styles.push((n, svg_style(v, n)));
+            }
+        }
+        Some(Deps { refs, styles })
+    }
+
+    /// Nada de lo que miro la conversion cambio desde la version `since` del documento.
+    fn hold(&mut self, v: &View, doc: &Document, svg: NodeId, since: u64) -> bool {
+        self.refs.iter().all(|(id, target)| sillar_svg::resolve(doc, svg, id) == *target)
+            && self.styles.iter_mut().all(|(n, old)| {
+                if doc.node_changed_since(*n, since) {
+                    return false;
+                }
+                let new = svg_style(v, *n);
+                let same = match (&old, &new) {
+                    (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a == b,
+                    (None, None) => true,
+                    _ => false,
+                };
+                *old = new;
+                same
+            })
+    }
+
+    fn bytes(&self) -> usize {
+        self.refs.capacity() * size_of::<(Box<str>, Option<NodeId>)>() + self.styles.capacity() * size_of::<(NodeId, Option<Rc<ComputedStyle>>)>()
+    }
+}
 /// Lo pintado de cada `<foreignObject>` de un `<svg>`.
 type Foreign = HashMap<NodeId, Arc<DisplayList>>;
 /// Dos listas que se ven igual.
@@ -114,7 +179,8 @@ impl Canvas {
     }
 
     pub fn memory(&self) -> usize {
-        let vectors: usize = self.vectors.values().map(|v| v.2.bytes() + v.3.values().map(|f| f.bytes()).sum::<usize>()).sum();
+        let size = |v: &Vector| v.list.bytes() + v.foreign.values().map(|f| f.bytes()).sum::<usize>() + v.deps.as_ref().map_or(0, Deps::bytes);
+        let vectors: usize = self.vectors.values().map(size).sum();
         let tiles: usize = self.tiles.values().map(|t| t.1.bytes()).sum();
         vectors + tiles + self.near.bytes() + self.frame.as_ref().map_or(0, |f| f.memory())
     }
@@ -979,16 +1045,37 @@ impl<'a> Painter<'a> {
     fn inline_svg(&mut self, n: NodeId, r: sillar_layout::Rect) {
         self.v.smil.painted(n);
         let key = (self.v.style_gen, self.doc.version(), self.v.smil.generation(n));
-        let size = (r.w.to_bits(), r.h.to_bits());
         let dest = self.scaled(r);
+        let st = self.v.styles.style(n);
         // Con `zoom` el lienzo mide sin el y se escala entero.
-        let k = self.v.styles.style(n).map_or(1.0, |s| s.zoom_factor());
+        let k = st.as_ref().map_or(1.0, |s| s.zoom_factor());
         let s = self.s * k;
+        let shape = (r.w.to_bits(), r.h.to_bits(), s.to_bits(), self.v.env.dark);
+        // Uno ya convertido, sin imagenes, que recorta a su caja y queda fuera de lo que se graba
+        // no hace falta ni mirarlo: se comprobara cuando vuelva a la vista.
+        let cut = |o| o != Overflow::Visible;
+        if st.is_some_and(|s| cut(s.layout.overflow_x) && cut(s.layout.overflow_y))
+            && self.canvas.vectors.get(&n).is_some_and(|c| c.deps.is_some())
+            && !self.rec.visible(&dest)
+        {
+            return;
+        }
         // El HTML de dentro puede cambiar sin que cambie el documento: se vuelve a pintar y solo se
         // convierte si sale distinto.
         let foreign = self.foreign(n);
         let same_inside = |old: &Foreign| old.len() == foreign.len() && old.iter().all(|(n, a)| foreign.get(n).is_some_and(|b| same(a, b)));
-        let cached = self.canvas.vectors.get(&n).filter(|c| c.0 == key && c.1 == size && same_inside(&c.3)).map(|c| c.2.clone());
+        let (v, doc) = (self.v, self.doc);
+        let cached = self.canvas.vectors.get_mut(&n).filter(|c| c.shape == shape && same_inside(&c.foreign)).and_then(|c| {
+            if c.key != key {
+                // Las animaciones SMIL escriben valores sin tocar el documento ni los estilos.
+                let since = c.key.1;
+                if v.smil.any() || c.key.2 != key.2 || !c.deps.as_mut()?.hold(v, doc, n, since) {
+                    return None;
+                }
+                c.key = key;
+            }
+            Some(c.list.clone())
+        });
         let list = cached.unwrap_or_else(|| {
             let shaper = self.v.shared.shaper();
             let mut pics = svg::Pictures { zoom: s, foreign: foreign.clone(), ..Default::default() };
@@ -997,14 +1084,15 @@ impl<'a> Painter<'a> {
                 Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w / k, r.h / k), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
+            let deps = if pics.used { None } else { Deps::of(self.v, self.doc, n, pics.refs) };
             let key = if pics.used { (u64::MAX, u64::MAX, u64::MAX) } else { key };
             let old = self.canvas.vectors.remove(&n);
             // Si sale igual, se conserva la anterior para no repintarla.
             let kept = match old {
-                Some(o) if o.1 == size && same(&o.2, &l) => o.2,
+                Some(o) if o.shape == shape && same(&o.list, &l) => o.list,
                 _ => l,
             };
-            self.canvas.vectors.insert(n, (key, size, kept.clone(), foreign));
+            self.canvas.vectors.insert(n, Vector { key, shape, list: kept.clone(), foreign, deps });
             kept
         });
         if !list.items.is_empty() {

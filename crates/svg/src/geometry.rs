@@ -73,6 +73,7 @@ fn chain<'a>(
         outline_points: 0,
         in_drawing: false,
         copy: false,
+        refs: Default::default(),
     };
     let mut st = State::new(color);
     let mut out = Vec::with_capacity(nodes.len());

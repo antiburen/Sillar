@@ -749,7 +749,14 @@ pub fn damage(old: &[Mark], new: &[Mark], by: (i32, i32), area: IRect) -> Vec<IR
     while i < old.len() && j < new.len() {
         if same(&old[i], &new[j]) {
             if !exact(&old[i], &new[j]) {
-                difference(moved(&old[i]), new[j].bounds).into_iter().for_each(|r| z.add(r));
+                // Su color esta donde lo dejo el desplazamiento y, lo que no se desplaza (se sale de
+                // la zona), donde estaba. Unir las dos posiciones diria que cubre mas de lo que cubre
+                // y quedarian sin repintar franjas de una cabecera pegada a todo lo ancho.
+                let was = old[i].bounds;
+                difference(was.translate(by.0, by.1), new[j].bounds).into_iter().for_each(|r| z.add(r));
+                if by != (0, 0) && !area.contains(&was) {
+                    difference(was, new[j].bounds).into_iter().for_each(|r| z.add(r));
+                }
             }
             (i, j) = (i + 1, j + 1);
             continue;

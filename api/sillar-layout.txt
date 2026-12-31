@@ -56,6 +56,7 @@ Layout:: fn offset_parent(&self, doc: &Document, node: NodeId) -> Option<NodeId>
 Layout:: fn offset_rect(&self, doc: &Document, node: NodeId) -> Option<Rect>
 Layout:: fn paginate(&self, max: usize, height: impl Fn(usize) -> f32) -> Option<Vec<PageSlice>>
 Layout:: fn paint(&self) -> &[PaintItem]
+Layout:: fn paint_builds(&self) -> u64
 Layout:: fn paint_island(&self, node: NodeId) -> Vec<PaintItem>
 Layout:: fn paint_key(&self) -> (u64, u64)
 Layout:: fn paint_source(&self, i: &PaintItem) -> Option<(NodeId, Part)>

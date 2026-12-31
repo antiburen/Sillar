@@ -52,7 +52,7 @@ pub fn html_filter(
 ) -> Reference {
     let mut r = Renderer::detached(doc, styles, shaper, (w, h));
     r.shared = resources;
-    let Some(node) = r.ids.get(id).filter(|n| r.is_filter(*n)) else { return Reference::Ignored };
+    let Some(node) = r.target(id).filter(|n| r.is_filter(*n)) else { return Reference::Ignored };
     let state = r.inherited_state(node);
     match r.graph(node, Some(Rect::new(0.0, 0.0, w, h)), &state, 0) {
         // De un elemento HTML no se sabe que lleva dentro (enlaces visitados, marcos, ...).
@@ -189,7 +189,7 @@ impl Renderer<'_> {
             &list,
             |op| function(op, computed, st.color),
             |id| {
-                let Some(target) = self.ids.get(id).filter(|f| self.is_filter(*f)) else { return Reference::Ignored };
+                let Some(target) = self.target(id).filter(|f| self.is_filter(*f)) else { return Reference::Ignored };
                 let bbox = self.object_box(n, st, depth);
                 let state = self.inherited_state(target);
                 self.graph(target, bbox, &state, depth)
@@ -313,7 +313,7 @@ impl Renderer<'_> {
         let out = std::mem::replace(&mut self.out, Builder::new());
         match self.href_text(n).and_then(|h| h.strip_prefix('#')) {
             Some(id) => {
-                if let Some(target) = self.ids.get(id)
+                if let Some(target) = self.target(id)
                     && !self.in_drawing
                     && area.w > 0.0
                     && area.h > 0.0

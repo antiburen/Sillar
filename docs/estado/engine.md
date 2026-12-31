@@ -98,6 +98,11 @@ No soportado o pendiente:
 - Cambiar solo margenes, rellenos o `gap` de cajas de bloque, flex o grid vuelve a colocarlas sin rehacerlas ni
   dar forma otra vez a su texto. No vale para cajas en linea o `inline-block`, escritura vertical ni si cambia que
   los margenes atraviesen la caja.
+- Desplazar no rehace la lista de pintado del documento: se ponen al dia sus posiciones (`sticky`, fijos y matrices).
+  Si se rehace en cada desplazamiento cuando hay contenedores anclados, escritura vertical girada o raices aparte.
+- Un `<svg>` en linea solo se vuelve a convertir si cambia el, algo que cita por `id` o el estilo de uno de sus
+  elementos; fuera de la vista y recortado a su caja, ni se mira. Con animaciones SMIL o imagenes dentro, o mas de
+  4096 nodos o 256 referencias, como antes. El que cambia se convierte entero.
 - Al grabar otra vez la misma lista de pintado se saltan por tramos los fondos y el texto que caen lejos; los bordes
   colapsados de fuera no se resuelven.
 - Pendiente en el coste por pasada: tras cambiar la geometria la lista de pintado del documento se hace entera, al

@@ -129,6 +129,38 @@ pub struct PaintItem {
     pub(crate) item: u32,
 }
 
+/// Una lista de pintado hecha, con lo que hace falta para ponerla al dia cuando solo se desplaza
+/// algo, sin volver a recorrer el arbol.
+#[derive(Default)]
+pub(crate) struct Listed {
+    pub items: Vec<PaintItem>,
+    /// El rectangulo de cada orden en las coordenadas de su fragmento. Vacio si la lista no se
+    /// puede poner al dia y hay que hacerla de nuevo.
+    pub local: Vec<Rect>,
+}
+
+/// En [`Listed::local`], lo que no va en las coordenadas de ningun fragmento y no se mueve con el.
+const STILL: Rect = Rect { x: f32::NAN, y: 0.0, w: 0.0, h: 0.0 };
+/// En [`PaintItem::item`], la transformacion que gira el texto de una linea vertical.
+const TURN: u32 = 0;
+
+/// `local`, de un fragmento cuya esquina esta en `o`. Un eje sin recorte no se mueve.
+fn place(local: Rect, o: (f32, f32)) -> Rect {
+    let mut r = local.shift(o.0, o.1);
+    if local.w == 2.0 * crate::MAX_LEN {
+        r.x = local.x;
+    }
+    if local.h == 2.0 * crate::MAX_LEN {
+        r.y = local.y;
+    }
+    r
+}
+
+/// El giro de las lineas verticales de un fragmento de ancho `w` con la esquina en `o`.
+fn turn_at(o: (f32, f32), w: f32) -> Affine {
+    Affine { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: o.0 + w, f: o.1 }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Blocks,
@@ -277,6 +309,8 @@ mod part {
 struct Painter<'a> {
     l: &'a Layout,
     out: Vec<PaintItem>,
+    /// Los [`Listed::local`] de `out`, uno por orden.
+    local: Vec<Rect>,
     shared: &'a Prepared,
     /// Caja cuyo fondo se pinto en el lienzo.
     canvas: u32,
@@ -291,8 +325,20 @@ impl<'a> Painter<'a> {
         self.l.frag(i)
     }
 
-    fn push(&mut self, kind: PaintKind, rect: Rect, bx: u32, placed: u32) {
+    /// `local` va en las coordenadas del fragmento `placed`.
+    fn push(&mut self, kind: PaintKind, local: Rect, bx: u32, placed: u32) {
+        let rect = match placed {
+            NONE => local,
+            i => place(local, self.shared.origin[i as usize]),
+        };
         self.out.push(PaintItem { kind, rect, bx, placed, item: NONE });
+        self.local.push(local);
+    }
+
+    /// Lo que no tiene rectangulo, o no en las coordenadas de su fragmento.
+    fn push_still(&mut self, kind: PaintKind, rect: Rect, bx: u32, placed: u32, item: u32) {
+        self.out.push(PaintItem { kind, rect, bx, placed, item });
+        self.local.push(STILL);
     }
 
     /// Cierra un par; si no contiene nada, desaparece entero.
@@ -308,14 +354,16 @@ impl<'a> Painter<'a> {
         };
         if self.out.last().is_some_and(|i| opens(i.kind)) {
             self.out.pop();
+            self.local.pop();
         } else {
             self.push(kind, Rect::default(), NONE, NONE);
         }
     }
 
+    /// La caja de borde, en sus propias coordenadas (como [`Self::clip`]).
     fn border_box(&self, i: u32) -> Rect {
-        let (f, o) = (self.frag(i), self.shared.origin[i as usize]);
-        Rect::new(o.0, o.1, f.w, f.h)
+        let f = self.frag(i);
+        Rect::new(0.0, 0.0, f.w, f.h)
     }
 
     /// Zona a la que recorta su contenido, si lo hace.
@@ -329,8 +377,7 @@ impl<'a> Painter<'a> {
         if !cx && !cy {
             return None;
         }
-        let at = self.shared.origin[i as usize];
-        let mut r = f.padding_box().shift(at.0, at.1);
+        let mut r = f.padding_box();
         if !cx {
             (r.x, r.w) = (-crate::MAX_LEN, 2.0 * crate::MAX_LEN);
         }
@@ -542,9 +589,8 @@ impl<'a> Painter<'a> {
         };
         let b = self.l.tree.b(it.bx);
         let (real, grouped) = (stacks(self.l.tree.paint_style(it.bx), b.flags, b.kind), layered(self.l.tree.paint_style(it.bx)));
-        let o = self.shared.origin[e.placed as usize];
         if grouped {
-            self.push(PaintKind::PushLayer, it.rect.shift(o.0, o.1), it.bx, e.placed);
+            self.push(PaintKind::PushLayer, it.rect, it.bx, e.placed);
         }
         let list = if real { self.collect(e.placed, e.item) } else { Vec::new() };
         for s in list.iter().filter(|s| s.z < 0) {
@@ -589,14 +635,14 @@ impl<'a> Painter<'a> {
         // Dentro de una raiz aparte nada sigue al desplazamiento del documento por su cuenta.
         let anchor = self.anchor(i, flags).filter(|_| !self.island);
         if let Some(a) = anchor {
-            self.push(PaintKind::PushAnchor(a), Rect::default(), bx, i);
+            self.push_still(PaintKind::PushAnchor(a), Rect::default(), bx, i, NONE);
         }
         if moved {
             self.transforms += 1;
             let p = self.l.geo().placed[i as usize];
             let up = if p.parent == NONE { (0.0, 0.0) } else { self.shared.origin[p.parent as usize] };
             let m = self.l.paint_matrix(i, up);
-            self.push(PaintKind::PushTransform(m), Rect::default(), bx, i);
+            self.push_still(PaintKind::PushTransform(m), Rect::default(), bx, i, NONE);
         }
         let list = if real { self.collect(i, NONE) } else { Vec::new() };
         // Todo contexto de apilamiento es un grupo aislado: lo que se mezcla dentro
@@ -721,8 +767,7 @@ impl<'a> Painter<'a> {
         }
         self.push(PaintKind::Box { on_canvas: bx == self.canvas }, r, bx, i);
         if kind == Kind::Replaced {
-            let o = self.shared.origin[i as usize];
-            self.push(PaintKind::Replaced, content.shift(o.0, o.1), bx, i);
+            self.push(PaintKind::Replaced, content, bx, i);
         }
     }
 
@@ -818,7 +863,7 @@ impl<'a> Painter<'a> {
         // Las lineas de escritura vertical se pintan en el espacio girado, en el que la linea va
         // hacia la derecha: (u, v) es (x, y) = (ancho - v, u) de la caja.
         let (turned, w) = (self.frag(i).flags & frag_flag::TURNED_LINES != 0, self.frag(i).w);
-        let turn = Affine { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: o.0 + w, f: o.1 };
+        let turn = turn_at(o, w);
         let mut inside = false;
         let mut k = range.0;
         while k < range.1 {
@@ -857,15 +902,21 @@ impl<'a> Painter<'a> {
                 let spun = turned && !matches!(kind, PaintKind::InlineBox { .. });
                 if spun != inside {
                     if spun {
-                        self.push(PaintKind::PushTransform(turn), Rect::default(), it.bx, i);
+                        self.push_still(PaintKind::PushTransform(turn), Rect::default(), it.bx, i, TURN);
                     } else {
                         self.pop(PaintKind::PopTransform);
                     }
                     inside = spun;
                 }
                 let r = it.rect;
-                let rect = if spun { Rect::new(r.y, w - r.x - r.w, r.h, r.w) } else { r.shift(o.0, o.1) };
-                self.out.push(PaintItem { kind, rect, bx: it.bx, placed: i, item: at });
+                if spun {
+                    self.push_still(kind, Rect::new(r.y, w - r.x - r.w, r.h, r.w), it.bx, i, at);
+                } else {
+                    self.push(kind, r, it.bx, i);
+                    if let Some(last) = self.out.last_mut() {
+                        last.item = at;
+                    }
+                }
             }
         }
         if inside {
@@ -894,20 +945,51 @@ pub struct GlyphRun<'a> {
 impl Layout {
     /// Lista de pintado con los desplazamientos actuales.
     pub fn paint(&self) -> &[PaintItem] {
-        self.painted.get_or_init(|| {
-            self.lists.set(self.lists.get() + 1);
-            self.build_paint()
-        })
+        &self
+            .painted
+            .get_or_init(|| {
+                self.lists.set(self.lists.get() + 1);
+                match self.moved.take() {
+                    Some(mut list) => {
+                        self.reposition(&mut list);
+                        list
+                    }
+                    None => {
+                        self.built.set(self.built.get() + 1);
+                        self.build_paint_from(0)
+                    }
+                }
+            })
+            .items
     }
 
-    fn build_paint(&self) -> Vec<PaintItem> {
-        self.build_paint_from(0)
+    /// Pone al dia una lista tras desplazar algo: lo que hay en ella y su orden son los mismos, y
+    /// solo cambian las esquinas de los fragmentos y las transformaciones que salen de ellas.
+    fn reposition(&self, list: &mut Listed) {
+        let g = self.geo();
+        let origin = self.origins(g);
+        for (item, local) in list.items.iter_mut().zip(&list.local) {
+            let i = item.placed;
+            if i == NONE {
+                continue;
+            }
+            if let PaintKind::PushTransform(m) = &mut item.kind {
+                *m = if item.item == TURN {
+                    turn_at(origin[i as usize], self.frag(i).w)
+                } else {
+                    let up = g.placed[i as usize].parent;
+                    self.paint_matrix(i, if up == NONE { (0.0, 0.0) } else { origin[up as usize] })
+                };
+            } else if !local.x.is_nan() {
+                item.rect = place(*local, origin[i as usize]);
+            }
+        }
     }
 
     /// La lista del viewport (`top` 0), o la de la raiz aparte cuyo fragmento es `top`.
-    pub(crate) fn build_paint_from(&self, top: u32) -> Vec<PaintItem> {
+    pub(crate) fn build_paint_from(&self, top: u32) -> Listed {
         if self.geo().placed.is_empty() {
-            return Vec::new();
+            return Listed::default();
         }
         // Solo se guarda si hay raices aparte que lo vayan a pedir otra vez.
         let once;
@@ -920,6 +1002,7 @@ impl Layout {
         let mut p = self.painter(shared, top != 0);
         if top == 0 {
             p.out.reserve(self.listed.get());
+            p.local.reserve(self.listed.get());
         }
         if top != 0 {
             p.layer(top, true);
@@ -937,7 +1020,10 @@ impl Layout {
         if top == 0 {
             self.listed.set(p.out.len());
         }
-        p.out
+        // Con raices aparte, anclas o caras de espaldas, desplazar puede cambiar algo mas que las
+        // posiciones.
+        let movable = top == 0 && self.tree.islands.is_empty() && self.tree.anchored.is_empty() && shared.turned.is_empty();
+        Listed { items: p.out, local: if movable { p.local } else { Vec::new() } }
     }
 
     /// La matriz del `PushTransform` del fragmento colocado `i`, cuyo padre empieza en `up`.
@@ -971,7 +1057,7 @@ impl Layout {
     /// Las cajas de `boxes` solo cambiaron de matriz: se ponen en la lista ya hecha.
     pub(crate) fn repaint_matrices(&mut self, boxes: &std::collections::HashSet<u32>) {
         let Some(mut list) = self.painted.take() else { return };
-        for item in &mut list {
+        for item in &mut list.items {
             if matches!(item.kind, PaintKind::PushTransform(_)) && boxes.contains(&item.bx) {
                 let up = self.geo().placed[item.placed as usize].parent;
                 item.kind = PaintKind::PushTransform(self.paint_matrix(item.placed, self.paint_origin(up)));
@@ -981,25 +1067,14 @@ impl Layout {
     }
 
     fn painter<'a>(&'a self, shared: &'a Prepared, island: bool) -> Painter<'a> {
-        Painter { l: self, shared, out: Vec::new(), canvas: NONE, transforms: 0, island }
+        Painter { l: self, shared, out: Vec::new(), local: Vec::new(), canvas: NONE, transforms: 0, island }
     }
 
     /// Lo que hay que saber del arbol entero para pintar cualquiera de sus partes.
     fn prepare(&self) -> Prepared {
         let g = self.geo();
         self.visited.set(self.visited.get() + g.placed.len() as u64);
-        let mut origin = Vec::with_capacity(g.placed.len());
-        for (i, p) in g.placed.iter().enumerate() {
-            let f = self.store.get(p.frag);
-            let root = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0;
-            // Una raiz aparte tiene coordenadas propias, como lo transformado.
-            if p.parent == NONE || (!root && (has_transform(self.tree.paint_style(f.bx)) || self.is_island(f.bx))) {
-                origin.push((0.0, 0.0));
-                continue;
-            }
-            let (up, d): ((f32, f32), _) = (origin[p.parent as usize], self.offset(g, i as u32));
-            origin.push((up.0 + d.0, up.1 + d.1));
-        }
+        let origin = self.origins(g);
         let mut order = vec![0; self.tree.boxes.len()];
         let mut stack: Vec<u32> = (self.tree.root != NONE).then_some(self.tree.root).into_iter().collect();
         let mut n = 0;
@@ -1028,6 +1103,23 @@ impl Layout {
         let (strays, escaped) = self.painter(&shared, false).find_strays();
         (shared.strays, shared.escaped) = (strays, escaped);
         shared
+    }
+
+    /// La esquina de cada fragmento en el espacio de su ancestro transformado mas cercano.
+    fn origins(&self, g: &crate::query::Geometry) -> Vec<(f32, f32)> {
+        let mut origin = Vec::with_capacity(g.placed.len());
+        for (i, p) in g.placed.iter().enumerate() {
+            let f = self.store.get(p.frag);
+            let root = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0;
+            // Una raiz aparte tiene coordenadas propias, como lo transformado.
+            if p.parent == NONE || (!root && (has_transform(self.tree.paint_style(f.bx)) || self.is_island(f.bx))) {
+                origin.push((0.0, 0.0));
+                continue;
+            }
+            let (up, d): ((f32, f32), _) = (origin[p.parent as usize], self.offset(g, i as u32));
+            origin.push((up.0 + d.0, up.1 + d.1));
+        }
+        origin
     }
 
     /// Los bits de [`part`] de cada fragmento: se miran una vez, no en cada fase de cada contexto.

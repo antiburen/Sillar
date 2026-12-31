@@ -306,6 +306,8 @@ struct Renderer<'a> {
     in_drawing: bool,
     /// Se apunta a la copia que hace un `<use>`.
     copy: bool,
+    /// Para [`Pictures::refs`].
+    refs: std::cell::RefCell<Vec<(Box<str>, Option<NodeId>)>>,
 }
 
 /// El punto de un atributo `transform-origin` en una vista de `w` por `h`.
@@ -364,12 +366,28 @@ pub fn render(
         outline_points: 0,
         in_drawing: false,
         copy: false,
+        refs: Default::default(),
     };
     // El `<svg>` exterior hereda tambien de lo que lo rodea en la pagina.
     let st = r.state_from(node, &State::new(color), true);
     r.viewport(node, &st, w, h, 0);
     *pics = r.pics;
+    let mut refs = r.refs.into_inner();
+    if refs.len() > MAX_REFS {
+        // Demasiadas para seguirlas: que no se guarde nada que dependa de ellas.
+        pics.used = true;
+        refs.clear();
+    }
+    pics.refs = refs;
     r.out.finish()
+}
+
+/// Referencias de un `<svg>` que se apuntan, como mucho.
+const MAX_REFS: usize = 256;
+
+/// El elemento al que lleva la referencia `id` de un `<svg>` del arbol de `node`.
+pub fn resolve(doc: &Document, node: NodeId, id: &str) -> Option<NodeId> {
+    Ids::around(doc, node).get(id)
 }
 
 /// SVG suelto ya analizado y convertido.
@@ -583,6 +601,16 @@ fn percent_decoded(s: &str) -> Option<String> {
 }
 
 impl<'a> Renderer<'a> {
+    /// El elemento de `id`, apuntando que el dibujo depende de el.
+    fn target(&self, id: &str) -> Option<NodeId> {
+        let found = self.ids.get(id);
+        let mut refs = self.refs.borrow_mut();
+        if refs.len() <= MAX_REFS && !refs.iter().any(|r| &*r.0 == id) {
+            refs.push((id.into(), found));
+        }
+        found
+    }
+
     /// Uno que no pinta, para leer elementos del documento desde fuera de un `<svg>`.
     fn detached(doc: &'a Document, styles: Option<(&'a StyleEngine, &'a Hidden)>, shaper: &'a TextShaper, view: (f32, f32)) -> Self {
         let (styles, hidden) = (styles.map(|s| s.0), styles.map(|s| s.1));
@@ -603,6 +631,7 @@ impl<'a> Renderer<'a> {
             outline_points: 0,
             in_drawing: false,
             copy: false,
+            refs: Default::default(),
         }
     }
 
@@ -906,7 +935,7 @@ impl<'a> Renderer<'a> {
     }
 
     fn href(&self, n: NodeId) -> Option<NodeId> {
-        self.ids.get(self.href_text(n)?.strip_prefix('#')?)
+        self.target(self.href_text(n)?.strip_prefix('#')?)
     }
 
     /// Proceso condicional: lo que no pasa `requiredExtensions` o `systemLanguage` no se dibuja,
@@ -1112,7 +1141,7 @@ impl<'a> Renderer<'a> {
             return None;
         }
         let track = e.offset_path.url().and_then(|u| u.strip_prefix('#')).and_then(|id| {
-            let shape = self.doc.element(self.ids.get(id)?)?;
+            let shape = self.doc.element(self.target(id)?)?;
             Track::from_svg_shape(&shape.name.to_string(), |a| shape.attr(a))
         });
         let frame = Placement { size: self.view, radii: [(0.0, 0.0); 4], at: (0.0, 0.0), element };
@@ -1146,8 +1175,9 @@ impl<'a> Renderer<'a> {
                 outline_points: self.outline_points,
                 in_drawing: self.in_drawing,
                 copy: false,
+                refs: Default::default(),
             };
-            if let Some(target) = r.ids.get(id) {
+            if let Some(target) = r.target(id) {
                 r.instance(target, st, size, depth);
             }
             (self.out, self.items, self.pics, self.outline_points) = (r.out, r.items, r.pics, r.outline_points);

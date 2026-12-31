@@ -149,6 +149,8 @@ pub struct Node {
     /// Version del ultimo cambio en la lista de hijos y en cualquier parte del subarbol.
     child_stamp: u64,
     subtree_stamp: u64,
+    /// Version del ultimo cambio de sus propios datos (atributos o texto).
+    data_stamp: u64,
 }
 
 impl Node {
@@ -313,6 +315,7 @@ impl Document {
         if self.get(id).is_some() {
             self.version += 1;
             self.svg_zoom.insert(id, zoom);
+            self.stamp_data(id);
         }
     }
 
@@ -360,6 +363,7 @@ impl Document {
             n_elements: 0,
             child_stamp: 0,
             subtree_stamp: 0,
+            data_stamp: 0,
         };
         self.version += 1;
         let id = if let Some(index) = self.free.pop() {
@@ -415,7 +419,21 @@ impl Document {
             let version = self.version;
             self.stamps.attr_changed(attr, version);
         }
+        self.stamp_data(id);
         self.node_mut(id).map(|n| &mut n.data)
+    }
+
+    fn stamp_data(&mut self, id: NodeId) {
+        let version = self.version;
+        if let Some(n) = self.node_mut(id) {
+            n.data_stamp = version;
+        }
+    }
+
+    /// Los datos de `node` (atributos, texto) o su lista de hijos cambiaron despues de la version
+    /// `since`; tambien si ya no existe.
+    pub fn node_changed_since(&self, node: NodeId, since: u64) -> bool {
+        self.get(node).is_none_or(|n| n.data_stamp > since || n.child_stamp > since)
     }
 
     pub fn element(&self, id: NodeId) -> Option<&Element> {

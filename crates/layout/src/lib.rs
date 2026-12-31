@@ -239,7 +239,11 @@ pub struct Layout {
     geometry: OnceCell<Geometry>,
     /// La de una sola consulta: ver `Layout::geo_for`.
     partial: OnceCell<Geometry>,
-    painted: OnceCell<Vec<PaintItem>>,
+    painted: OnceCell<paint::Listed>,
+    /// La lista que habia antes de desplazar algo, para ponerla al dia cuando se pida.
+    moved: Cell<Option<paint::Listed>>,
+    /// Listas hechas recorriendo el arbol.
+    built: Cell<u64>,
     /// Lo que comparten las listas de pintado de una misma geometria.
     prepared: OnceCell<paint::Prepared>,
     /// Listas de pintado hechas.
@@ -277,6 +281,8 @@ impl Layout {
             geometry: OnceCell::new(),
             partial: OnceCell::new(),
             painted: OnceCell::new(),
+            moved: Cell::new(None),
+            built: Cell::new(0),
             prepared: OnceCell::new(),
             lists: Cell::new(0),
             visited: Cell::new(0),
@@ -488,8 +494,25 @@ impl Layout {
     /// Las listas de pintado ya no valen.
     fn forget_paint(&mut self) {
         self.painted.take();
+        self.moved.take();
         self.prepared.take();
         self.shifts.get_mut().clear();
+    }
+
+    /// Solo se ha desplazado algo: la lista hecha vale en cuanto se muevan sus posiciones.
+    fn move_paint(&mut self) {
+        let list = self.painted.take();
+        // Si ya habia una esperando, sigue siendo la misma.
+        let list = list.or_else(|| self.moved.take()).filter(|l| !l.local.is_empty());
+        self.forget_paint();
+        self.moved.set(list);
+    }
+
+    /// Listas de pintado hechas recorriendo el arbol (las que solo se ponen al dia tras un
+    /// desplazamiento no cuentan): para las pruebas.
+    #[doc(hidden)]
+    pub fn paint_builds(&self) -> u64 {
+        self.built.get()
     }
 
     /// Fragmentos recorridos al hacer listas de pintado desde que existe: para medir el trabajo

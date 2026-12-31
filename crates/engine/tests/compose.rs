@@ -511,3 +511,35 @@ fn what_reaches_from_far_down_is_there_after_recording_the_same_list() {
         compare(&format!("{PAGE}{done}</script>"), &s, change);
     }
 }
+
+/// Un `sticky` dentro de algo transformado no lo puede mover el compositor: la pagina vuelve a
+/// grabar en cada desplazamiento, y lo pegado por fuera tiene que seguir en su sitio.
+#[test]
+fn a_sticky_inside_a_transform_does_not_smear_the_one_outside() {
+    let html = "<!DOCTYPE html><style>body{margin:0;font:16px Arial} header{position:sticky;top:0;height:46px;background:navy;color:white}\
+         .g{margin:20px;width:200px;height:80px;background:aqua;transform:rotate(7deg)} span{position:sticky;top:50px;display:block;background:orange}\
+         p{margin:0;height:40px}</style><header>Cabecera</header><div class=g><span>pegado</span></div>\
+         <p>0</p><p>1</p><p>2</p><p>3</p><p>4</p><p>5</p><p>6</p><p>7</p><p>8</p><p>9</p><p>10</p><p>11</p><p>12</p><p>13</p><p>14</p><p>15</p><p>16</p><p>17</p><p>18</p><p>19</p>";
+    let mut t = Test::scripted_composited();
+    t.load(html);
+    let mut s = Screen::new();
+    s.commit(&mut t);
+    s.draw();
+    compare(html, &s, "inicio");
+    for dy in [-1.0, -1.0, 1.0] {
+        assert!(!s.wheel(-100.0 * dy), "no es cosa del compositor");
+        t.input(InputEvent::Wheel { x: 400, y: 300, dx: 0.0, dy, precise: false, mods: Modifiers::default() });
+        for _ in 0..40 {
+            t.tick(16);
+            if let Some(m) = t.page.commit(&mut t.host) {
+                match (m.frame, m.order) {
+                    (Some(f), o) => s.c.commit(f, o, Instant::now()),
+                    (None, Some(o)) => s.c.order(o, Instant::now()),
+                    _ => {}
+                }
+                s.draw();
+            }
+        }
+        compare(html, &s, "desplazado con la rueda");
+    }
+}

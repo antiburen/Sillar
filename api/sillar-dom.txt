@@ -76,6 +76,7 @@ Document:: fn may_have_classes(&self, e: &Element, wanted: u64) -> bool
 Document:: fn named_in_document(&self, value: &str, fits: impl Fn(&Element) -> bool) -> (Option<NodeId>, bool)
 Document:: fn new() -> Self
 Document:: fn node_at(&self, index: usize) -> Option<NodeId>
+Document:: fn node_changed_since(&self, node: NodeId, since: u64) -> bool
 Document:: fn note_state_change(&self)
 Document:: fn note_walk(&self, nodes: u64)
 Document:: fn parser_form_owner(&self, control: NodeId) -> Option<NodeId>

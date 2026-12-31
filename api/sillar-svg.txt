@@ -34,6 +34,7 @@ fn load(bytes: &[u8], shaper: &TextShaper) -> Option<Standalone>
 fn natural_size(doc: &Document, n: NodeId) -> SvgSize
 fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, uses: &mut Option<Vec<NodeId>>, out: &mut Hidden)
 fn render(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, node: NodeId, (w, h): (f32, f32), shared: Option<&dyn Resources>, pics: &mut Pictures) -> DisplayList
+fn resolve(doc: &Document, node: NodeId, id: &str) -> Option<NodeId>
 fn tracked(doc: &Document, n: NodeId) -> bool
 foreign: ForeignPlace.height: f32
 foreign: ForeignPlace.matrix: Transform
@@ -56,6 +57,7 @@ hit: fn hit_test(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper
 hit: fn path_contains(p: &Path, rule: FillRule, at: Point) -> bool
 image: Pictures.foreign: HashMap<NodeId, Arc<DisplayList>>
 image: Pictures.nesting: u8
+image: Pictures.refs: Vec<(Box<str>, Option<NodeId>)>
 image: Pictures.used: bool
 image: Pictures.zoom: f32
 image: struct Pictures

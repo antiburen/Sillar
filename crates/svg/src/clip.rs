@@ -187,7 +187,7 @@ impl Renderer<'_> {
 
     /// `seen` son los `<clipPath>` que se estan recorriendo: el que se cita a si mismo no cuenta.
     fn clip_of(&self, id: &str, bbox: &dyn Fn() -> Option<Rect>, seen: &mut Vec<NodeId>, left: &mut usize) -> Option<Clip> {
-        let c = self.ids.get(id)?;
+        let c = self.target(id)?;
         self.doc.element(c).filter(|e| e.namespace == Namespace::Svg && e.name == *"clipPath")?;
         if seen.contains(&c) || seen.len() >= MAX_DEPTH {
             return None;

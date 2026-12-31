@@ -709,3 +709,38 @@ fn spacing_changes_match_fresh_pages() {
     }
     assert!(kept > 300, "{kept}");
 }
+
+/// Desplazar no rehace la lista de pintado: se ponen al dia sus posiciones y queda como la que se
+/// haria de nuevo, con `sticky`, fijos, transformaciones, recortes de un eje, lineas verticales y
+/// contenedores con desplazamiento propio.
+#[test]
+fn scrolling_moves_the_paint_list_without_building_it_again() {
+    const BODY: &str = "<div style='height:1500px;overflow-x:hidden'>\
+        <div style='position:sticky;top:5px;height:20px;background:red'>cabecera</div>\
+        <div style='position:fixed;top:3px;left:4px;background:blue'>fijo</div>\
+        <div style='transform:rotate(10deg);width:80px'>girado<div style='position:relative;left:3px'>dentro</div></div>\
+        <div id=c style='height:60px;overflow:auto'><div style='position:sticky;top:0;background:gray'>titulo</div><div style='height:300px'>largo</div></div>\
+        <div style='writing-mode:vertical-rl;height:90px;border:1px solid'>vertical texto</div>\
+        <div style='overflow-x:clip;width:40px'>recorte de un solo eje</div>\
+        <div style='opacity:0.5'><span style='position:relative;outline:1px solid'>en linea</span></div>\
+        <div style='position:sticky;top:0;height:200px;background:green'><div style='position:sticky;top:50px;height:60px;background:red'>\
+        <div style='position:sticky;top:70px;height:20px'>anidado</div></div></div>\
+        <div style='height:400px'><div style='position:sticky;bottom:0;margin-top:300px;background:navy'>abajo</div></div>\
+        <div style='height:900px'></div></div>";
+    let scroll = |p: &mut Page, root_top: f32, inner: f32| {
+        let (root, c) = (p.doc.document_element().unwrap(), p.id("c"));
+        p.layout.set_scroll(c, 0.0, inner);
+        p.layout.set_scroll(root, 0.0, root_top);
+    };
+    let mut moved = page(BODY);
+    moved.layout.paint();
+    let built = moved.layout.paint_builds();
+    for (root_top, inner) in [(7.0, 0.0), (40.0, 25.0), (500.0, 25.0), (0.0, 0.0)] {
+        scroll(&mut moved, root_top, inner);
+        let got = moved.layout.paint().to_vec();
+        let mut fresh = page(BODY);
+        scroll(&mut fresh, root_top, inner);
+        assert_eq!(got, fresh.layout.paint(), "desplazado a {root_top} y {inner}");
+    }
+    assert_eq!(moved.layout.paint_builds(), built);
+}

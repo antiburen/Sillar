@@ -73,7 +73,7 @@ impl Layout {
 
     /// La lista de pintado de la raiz de `node`, en sus coordenadas. Vacia si no tiene.
     pub fn paint_island(&self, node: NodeId) -> Vec<PaintItem> {
-        self.island_frag(node).map_or_else(Vec::new, |i| self.build_paint_from(i))
+        self.island_frag(node).map_or_else(Vec::new, |i| self.build_paint_from(i).items)
     }
 
     /// Lo que hay en la raiz de `node` bajo un punto del viewport; `None` si el punto no cae sobre
@@ -81,7 +81,7 @@ impl Layout {
     pub fn hit_island(&self, node: NodeId, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit> {
         let i = self.island_frag(node)?;
         let (px, py) = self.to_viewport(self.geo(), i).inverse()?.apply(x, y);
-        let list = self.build_paint_from(i);
+        let list = self.build_paint_from(i).items;
         self.hit_in(&list, (px, py), within, accept)
     }
 

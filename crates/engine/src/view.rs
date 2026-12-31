@@ -1090,6 +1090,8 @@ impl View {
             kit.set_fonts(database.clone());
         }
         self.web_database = Some(database.clone());
+        // Los textos de los `<svg>` se convirtieron con las fuentes de antes.
+        self.canvas.forget_vectors();
         let shaper = Rc::new(TextShaper::new(database, SHAPE_CACHE));
         *self.shared.shaper.borrow_mut() = shaper.clone();
         let root = self.root_scroll(doc);
@@ -1156,7 +1158,14 @@ impl View {
         self.styles.attribute_changed(doc, n, name, old);
         // Como en Blink, lo que solo importa al estilo no toca las cajas: si cambia algo de ellas
         // lo ve el layout al comparar estilos, y lo que es solo de pintura no recoloca nada.
-        if !style_only_attribute(name) || self.style_pending || self.shown_by_content(n, name) {
+        // Lo de dentro de un `<svg>` no tiene cajas (salvo un `<foreignObject>`): lo dibuja
+        // `sillar-svg`, y marcarlo rehacia el maquetado y la lista de pintado en cada fotograma de
+        // una animacion por script.
+        let drawn = || {
+            let svg = |n: NodeId| doc.element(n).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg);
+            svg(n) && doc.get(n).and_then(|x| x.parent()).is_some_and(svg) && !self.layout.has_box(n)
+        };
+        if (!style_only_attribute(name) || self.style_pending || self.shown_by_content(n, name)) && !drawn() {
             self.layout.node_changed(doc, n);
         }
         // Lo que dicen las primitivas de un filtro, o dibuja una mascara, no tiene caja ni estilo

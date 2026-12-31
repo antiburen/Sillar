@@ -177,7 +177,7 @@ impl Renderer<'_> {
     }
 
     fn marker(&mut self, id: &Rc<str>, v: Vertex, start: bool, st: &State, depth: usize) {
-        let Some(m) = self.ids.get(id) else { return };
+        let Some(m) = self.target(id) else { return };
         if !self.doc.element(m).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"marker") {
             return;
         }

@@ -55,7 +55,7 @@ impl Renderer<'_> {
         match i {
             Ink::None => None,
             Ink::Color(c) => solid(*c),
-            Ink::Ref(id, other) => match self.ids.get(id) {
+            Ink::Ref(id, other) => match self.target(id) {
                 Some(n) if !self.is_pattern(n) => self.gradient(n, alpha, bounds),
                 _ => other.and_then(solid),
             },
@@ -69,7 +69,7 @@ impl Renderer<'_> {
     /// El `<pattern>` al que apunta una pintura.
     pub(super) fn pattern_of(&self, i: &Ink) -> Option<NodeId> {
         let Ink::Ref(id, _) = i else { return None };
-        self.ids.get(id).filter(|n| self.is_pattern(*n))
+        self.target(id).filter(|n| self.is_pattern(*n))
     }
 
     /// Atributo de una pintura o de la primera de las que referencia.

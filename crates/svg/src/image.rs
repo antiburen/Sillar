@@ -29,11 +29,14 @@ pub struct Pictures {
     pub nesting: u8,
     /// Lo que el integrador pinto de cada `<foreignObject>`, en sus coordenadas.
     pub foreign: HashMap<NodeId, Arc<DisplayList>>,
+    /// Las referencias por `id` que siguio el dibujo y a que llevaron (ver [`crate::resolve`]):
+    /// con el propio `<svg>`, es de lo que depende.
+    pub refs: Vec<(Box<str>, Option<NodeId>)>,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        Self { zoom: 1.0, used: false, nesting: 0, foreign: HashMap::new() }
+        Self { zoom: 1.0, used: false, nesting: 0, foreign: HashMap::new(), refs: Vec::new() }
     }
 }
 

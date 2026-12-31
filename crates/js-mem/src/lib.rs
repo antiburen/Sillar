@@ -143,8 +143,12 @@ impl<T: Copy> ThinVec<T> {
     /// Longitud `n`: lo que se anade vale `v`.
     pub fn resize(&mut self, n: usize, v: T) {
         self.truncate(n);
-        if n > self.capacity() {
-            self.set_capacity(n);
+        let cap = self.capacity();
+        if n > cap {
+            // Quien crece de uno en uno (las propiedades de un objeto usado como diccionario) no puede pedir un
+            // bloque cada vez: desde 8, un cuarto mas. Impar, para que con la cabecera salgan multiplos de 16 bytes,
+            // que es lo que el monticulo da de todas formas.
+            self.set_capacity(if n < 8 { n | 1 } else { n.max(cap + cap / 4) | 1 });
         }
         for _ in self.len()..n {
             self.push(v);
@@ -211,6 +215,22 @@ impl<T: Copy> Clone for ThinVec<T> {
 mod tests {
     use super::ThinVec;
     use alloc::vec::Vec;
+
+    #[test]
+    fn crecer_de_uno_en_uno_pide_pocos_bloques() {
+        let mut a = ThinVec::<u64>::new();
+        let (mut blocks, mut cap) = (0, 0);
+        for n in 1..=10_000 {
+            a.resize(n, n as u64);
+            if a.capacity() != cap {
+                (blocks, cap) = (blocks + 1, a.capacity());
+            }
+            // Sin gastar de mas: en los pequenos, como mucho el hueco que ya daba el monticulo.
+            assert!(cap <= if n < 8 { n | 1 } else { n + n / 4 + 1 }, "{n}: {cap}");
+        }
+        assert!(blocks < 50, "{blocks} bloques");
+        assert!(a.iter().enumerate().all(|(i, &v)| v == i as u64 + 1));
+    }
 
     /// Hace lo mismo que un `Vec` con una secuencia larga de operaciones al azar.
     #[test]

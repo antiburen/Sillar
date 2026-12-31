@@ -56,6 +56,7 @@ pub fn hit_test(
         outline_points: 0,
         in_drawing: false,
         copy: false,
+        refs: Default::default(),
     };
     let st = r.state(node, &State::new(color));
     r.hit_viewport(node, &st, w, h, Point::new(x, y), 0)
@@ -214,6 +215,7 @@ impl Renderer<'_> {
             outline_points: 0,
             in_drawing: false,
             copy: true,
+            refs: Default::default(),
         };
         let found = r.ids.get(id).and_then(|target| r.hit_instance(target, st, size, p, depth));
         self.items = r.items;

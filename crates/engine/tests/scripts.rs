@@ -4267,3 +4267,58 @@ fn svg_smil_cannot_make_a_link_run_script() {
         assert_eq!(t.js("[location.hash, window.hit].join()"), "#here,", "{set}");
     }
 }
+
+/// Un cambio solo vuelve a convertir los `<svg>` que dependen de el: el suyo, los que citan con
+/// `url()` o `<use>` lo que cambio y los que heredan un estilo. Los demas, y los que quedan fuera de
+/// la vista, no; y lo pintado es lo mismo.
+#[test]
+fn a_change_converts_only_the_svgs_that_depend_on_it() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0;color:blue;height:3000px'><style>svg{display:block}.g rect{fill:lime}</style>\
+         <svg width=100 height=10><rect id=moving width=10 height=10 fill=red /></svg>\
+         <svg width=100 height=10><rect width=10 height=10 fill=currentColor /></svg>\
+         <svg width=100 height=10><use href='#shape' /></svg>\
+         <div id=holder><svg width=100 height=10><rect width=10 height=10 /></svg></div>\
+         <svg width=0 height=0><symbol id=shape><rect id=inner width=10 height=10 fill=black /></symbol></svg>\
+         <div style='height:2000px'></div><svg width=100 height=10><rect id=far width=10 height=10 fill=red /></svg>\
+         <div id=text>texto</div>",
+    );
+    let at = |t: &mut Test, x: u32, y: u32| pixel(&raster(&t.paint(), 100, 40), 100, x, y);
+    assert_eq!([at(&mut t, 5, 5), at(&mut t, 5, 15), at(&mut t, 5, 25)], [(255, 0, 0), (0, 0, 255), (0, 0, 0)]);
+    let converted = t.page.svg_conversions();
+    let laid = t.page.boxes_laid_out();
+    let since = |t: &mut Test, from: u64| {
+        t.paint();
+        t.page.svg_conversions() - from
+    };
+
+    // Lo de dentro de uno: solo ese, sin colocar nada.
+    t.js("moving.setAttribute('transform', 'translate(20 0)'); moving.setAttribute('opacity', '1'); 0");
+    assert_eq!(since(&mut t, converted), 1);
+    assert_eq!([at(&mut t, 5, 5), at(&mut t, 25, 5)], [(255, 255, 255), (255, 0, 0)]);
+    assert_eq!(t.page.boxes_laid_out(), laid);
+    // Un cambio en otra parte del documento: ninguno.
+    t.js("text.textContent = 'otro'; text.title = 'x'; 0");
+    assert_eq!(since(&mut t, converted), 1);
+    // Lo citado con `<use>`: el que lo cita.
+    t.js("inner.setAttribute('fill', 'red'); 0");
+    assert_eq!(since(&mut t, converted), 2);
+    assert_eq!(at(&mut t, 5, 25), (255, 0, 0));
+    // Un estilo heredado de fuera: los que cambian de estilo (el que usa `currentColor` y los demas
+    // que lo heredan).
+    t.js("holder.className = 'g'; 0");
+    assert_eq!(since(&mut t, converted), 3);
+    assert_eq!(at(&mut t, 5, 35), (0, 255, 0));
+    // Un `id` que pasa a ser de otro.
+    t.js("shape.id = 'gone'; 0");
+    since(&mut t, converted);
+    assert_eq!(at(&mut t, 5, 25), (255, 255, 255));
+    // Fuera de la vista no se convierte hasta que vuelve.
+    let converted = t.page.svg_conversions();
+    t.js("far.setAttribute('fill', 'blue'); 0");
+    assert_eq!(since(&mut t, converted), 0);
+    t.js("scrollTo(0, 2040); 0");
+    assert_eq!(since(&mut t, converted), 1);
+    assert_eq!(at(&mut t, 5, 5), (0, 0, 255));
+}
