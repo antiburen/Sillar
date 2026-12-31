@@ -98,3 +98,13 @@
 <table><tbody><tr><td><img style="max-width:100%"  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='80'/%3E"></td><td>texto</td></tr></tbody></table><table><tbody><tr><td><img style="width:50%"  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='80'/%3E"></td></tr></tbody></table>
 ## celda con un alto menor que su contenido
 <table style="border-spacing:0"><tr><td style="height:20px;padding:0"><div style="width:30px;height:60px"></div></td><td style="height:20px"></td></tr><tr><td style="height:40px;vertical-align:middle"><div style="width:30px;height:10px"></div></td><td style="height:20px;vertical-align:bottom"><div style="width:30px;height:90px"></div></td></tr></table>
+## fixed: 100% entre medidas
+<table style="table-layout:fixed;width:300px;border-spacing:0"><tbody><tr><td style="width:100%;padding:0">a</td><td style="width:56px;padding:0">b</td><td style="width:56px;padding:0">c</td></tr></tbody></table>
+## fixed: 100% sin sitio
+<table style="table-layout:fixed;width:100px;border-spacing:0"><tbody><tr><td style="width:100%;padding:0">a</td><td style="width:56px;padding:0">b</td><td style="width:56px;padding:0">c</td></tr></tbody></table>
+## fixed: partes que pasan de 100
+<table style="table-layout:fixed;width:200px;border-spacing:0"><tbody><tr><td style="width:60%;padding:0">a</td><td style="width:60%;padding:0">b</td><td style="width:56px;padding:0">c</td></tr></tbody></table>
+## fixed: partes y medidas que sobran
+<table style="table-layout:fixed;width:300px;border-spacing:0"><tbody><tr><td style="width:80px;padding:0">a</td><td style="width:80px;padding:0">b</td><td style="width:80%;padding:0">c</td><td style="width:40%;padding:0">d</td></tr></tbody></table>
+## fixed: mezcla con calc como auto
+<table style="table-layout:fixed;width:300px;border-spacing:0"><tbody><tr><td style="width:calc(50% + 20px);padding:0">a</td><td style="width:56px;padding:0">b</td><td style="width:auto;padding:0">c</td></tr></tbody></table>

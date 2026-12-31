@@ -378,7 +378,8 @@ impl Engine<'_> {
         };
         let value = |e: &Self, st: &ComputedStyle, extra: f32| match &st.layout.width {
             Size::Length(sillar_css::LengthPercentage::Px(v)) => (Some(e.to_border_box(st, *v, extra)), None),
-            Size::Length(p) => (None, Some(p.resolve(100.0).max(0.0))),
+            // Una mezcla (`calc(50% + 20px)`) cuenta como `auto`: no es ni medida ni parte.
+            Size::Length(p) if p.resolve(0.0) == 0.0 => (None, Some(p.resolve(100.0).max(0.0))),
             _ => (None, None),
         };
         // Lo que una celda porcentual suma a su parte con `content-box`.
@@ -398,6 +399,13 @@ impl Engine<'_> {
             apply(&mut t, c.col, c.cols, w, p);
         }
         let mut out: Vec<f32> = t.iter().zip(&plus).map(|(d, e)| d.pct.map_or(d.max, |p| total * p / 100.0 + e)).collect();
+        // Las partes se quedan como mucho con lo que dejan las medidas, en proporcion.
+        let (parts, rest) = out.iter().zip(&t).fold((0.0, total), |(p, r), (o, d)| if d.pct.is_some() { (p + o, r) } else { (p, r - o) });
+        if parts > rest.max(0.0) {
+            for (o, _) in out.iter_mut().zip(&t).filter(|(_, d)| d.pct.is_some()) {
+                *o *= rest.max(0.0) / parts;
+            }
+        }
         let used: f32 = out.iter().sum();
         let free = total - used;
         let autos = set.iter().filter(|s| !**s).count();

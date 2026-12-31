@@ -72,7 +72,7 @@ sections! {
     block 80 include_str!("cases/block.txt"), include_str!("cases/block.expected");
     inline 71 include_str!("cases/inline.txt"), include_str!("cases/inline.expected");
     flex 52 include_str!("cases/flex.txt"), include_str!("cases/flex.expected");
-    table 48 include_str!("cases/table.txt"), include_str!("cases/table.expected");
+    table 53 include_str!("cases/table.txt"), include_str!("cases/table.expected");
     grid 53 include_str!("cases/grid.txt"), include_str!("cases/grid.expected");
     multicol 5 include_str!("cases/multicol.txt"), include_str!("cases/multicol.expected");
     wrap 15 include_str!("cases/wrap.txt"), include_str!("cases/wrap.expected");
