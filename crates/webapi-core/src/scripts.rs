@@ -70,6 +70,9 @@ pub struct ScriptState {
     pub write_depth: u32,
     /// Lo que escribe un script externo o de modulo sin punto de insercion se ignora.
     pub ignore_writes: u32,
+    /// Mayor que 0 mientras corre un script asincrono o en orden: no lo puso el analizador, asi
+    /// que no tiene punto de insercion aunque el documento aun se este leyendo.
+    pub off_parser: u32,
     /// `document.open()` abrio el documento y aun no se ha cerrado.
     pub reopened: bool,
     /// El documento escrito es el de la URL `javascript:` del `src` de su marco: el `load` del

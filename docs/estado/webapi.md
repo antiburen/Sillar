@@ -25,7 +25,8 @@ da la forma de encima.
 `document.open()`, `write()` y `close()` actúan como en Chrome también sobre el documento ya cargado de la página: `open`
 borra oyentes y manejadores (los globales y los temporizadores siguen), vacía el documento y lo escrito se analiza y se
 maqueta según llega; `write` sin punto de inserción lo abre solo, salvo desde un script externo o de módulo y al irse de
-la página; `close` da en el acto `DOMContentLoaded`, `load` y `pageshow`. Abierto desde otra ventana, la URL pasa a ser la
+la página; el de un script asíncrono o insertado no escribe aunque el analizador esté detenido esperando a otro;
+`close` da en el acto `DOMContentLoaded`, `load` y `pageshow`. Abierto desde otra ventana, la URL pasa a ser la
 de esta; la CSP y el `sandbox` del documento siguen, y se suman los `<meta>` de CSP que se escriban. Difiere de Chrome: con el análisis de red en
 marcha y fuera de sus scripts (un temporizador, por ejemplo) no hace nada, en vez de abortarlo.
 

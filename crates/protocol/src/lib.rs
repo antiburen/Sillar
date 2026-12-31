@@ -175,8 +175,13 @@ pub mod limits {
     /// Nombre de un `SharedWorker`.
     pub const MAX_WORKER_NAME: usize = 64 << 10;
     /// `name` con que se crea un marco (su `window.name`): los reproductores incrustados pasan
-    /// en el su configuracion. Por encima de [`MAX_FRAME_NAME`] no sirve de destino.
-    pub const MAX_WINDOW_NAME: usize = 64 << 10;
+    /// en el su configuracion, y un contenedor de anuncios la creatividad entera, cientos de KiB
+    /// (ni la norma ni Chrome lo recortan). Por encima de [`MAX_FRAME_NAME`] no sirve de destino
+    /// ni se guarda en el historial.
+    pub const MAX_WINDOW_NAME: usize = 2 << 20;
+    /// Lo que el navegador guarda a la vez, entre todos los marcos de una pestana, de los nombres
+    /// mas largos que [`MAX_FRAME_NAME`]. El que no cabe llega vacio.
+    pub const MAX_LONG_NAMES_PER_TAB: usize = 32 << 20;
     /// `marginwidth` y `marginheight` de un marco, en px CSS.
     pub const MAX_FRAME_MARGIN: u32 = 10_000;
     /// Bytes del atributo `allow` de un marco.

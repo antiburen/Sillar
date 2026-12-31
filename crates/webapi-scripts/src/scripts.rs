@@ -642,10 +642,11 @@ pub(crate) fn run_ready(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                 None
             }
         };
-        match next {
-            Some(p) => run_pending(cx, rt, p)?,
-            None => break,
-        }
+        let Some(p) = next else { break };
+        cx.page.borrow_mut().scripts.off_parser += 1;
+        let ran = run_pending(cx, rt, p);
+        cx.page.borrow_mut().scripts.off_parser -= 1;
+        ran?;
     }
     try_finish_defer(cx, rt)
 }
@@ -711,9 +712,15 @@ fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo, newline: bool) -> HostResul
     if cx.page.borrow().scripts.aborted || cx.page.borrow().scripts.write_depth > 32 {
         return UNDEF;
     }
+    // El analizador puede estar detenido esperando a otro script: lo que escriba entretanto uno
+    // que no puso el no va a ese punto. El de un `document.open()` si lo conserva.
+    let off_parser = {
+        let scripts = &cx.page.borrow().scripts;
+        scripts.off_parser > 0 && !scripts.reopened
+    };
     let put = |cx: &Cx| match &mut *cx.doc.borrow_mut() {
-        crate::cx::DocSlot::Parsing(p) => p.write(&text),
-        crate::cx::DocSlot::Owned(_) => false,
+        crate::cx::DocSlot::Parsing(p) if !off_parser => p.write(&text),
+        _ => false,
     };
     // Sin punto de insercion, `write` abre el documento (si se puede) y escribe en el nuevo.
     let ok = put(cx) || cx.page.borrow().scripts.ignore_writes == 0 && (crate::areas::areas().document_open)(cx, rt)? && put(cx);

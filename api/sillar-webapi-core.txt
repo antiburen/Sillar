@@ -1902,6 +1902,7 @@ scripts: ScriptState.in_order: Vec<Pending>
 scripts: ScriptState.module_nodes: Vec<NodeId>
 scripts: ScriptState.modules: crate::modules::State
 scripts: ScriptState.no_frame_load: bool
+scripts: ScriptState.off_parser: u32
 scripts: ScriptState.parsing: bool
 scripts: ScriptState.policies: Vec<Policy>
 scripts: ScriptState.reopened: bool

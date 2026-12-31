@@ -938,6 +938,35 @@ fn frame_margins_reach_documents_of_any_site() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// El `name` del elemento llega entero como `window.name` al documento de otro origen: un
+/// contenedor de anuncios pasa por el la creatividad, cientos de KiB.
+#[test]
+fn a_long_frame_name_reaches_a_document_of_another_site_whole() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/m", "<!DOCTYPE html><body><script>parent.postMessage(window.name.length + ' ' + window.name.slice(-6), '*');</script>");
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><body><script>
+            addEventListener('message', e => {{ document.title = e.data; }});
+            const f = document.createElement('iframe');
+            f.name = 'x'.repeat(300000) + '-final';
+            f.src = '{}';
+            document.body.append(f);
+            </script>",
+            b.url("/m")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    wait_title(&mut p, &mut seen, "-final");
+    assert_eq!(seen.title(), "300006 -final", "consola: {:#?}", p.console(page));
+    assert_eq!(p.process_count(), 2);
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// `sandbox` y `srcdoc`: el origen de cada documento lo fija el navegador.
 #[test]
 fn sandbox_and_srcdoc_origins() {

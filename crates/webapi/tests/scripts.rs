@@ -10,6 +10,12 @@ use std::rc::Rc;
 /// Carga una pagina sirviendo los scripts externos de `files`. `order` decide en
 /// que orden responde la red a los no bloqueantes (por URL).
 fn load(html: &str, files: &[(&str, &str)], order: &[&str], csp: &[&str]) -> (Window, Rc<Shared>) {
+    load_with(html, files, &[], order, csp)
+}
+
+/// Como [`load`], con las respuestas de `while_blocked` llegando antes que la del script que
+/// detiene el analizador.
+fn load_with(html: &str, files: &[(&str, &str)], while_blocked: &[&str], order: &[&str], csp: &[&str]) -> (Window, Rc<Shared>) {
     let shared = Rc::new(Shared::default());
     let files: HashMap<String, String> = files.iter().map(|(k, v)| (format!("https://example.test/{k}"), v.to_string())).collect();
     let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
@@ -50,6 +56,10 @@ fn load(html: &str, files: &[(&str, &str)], order: &[&str], csp: &[&str]) -> (Wi
                     let last = shared.fetches.borrow().len();
                     let reqs: Vec<(RequestId, FetchRequest)> = shared.fetches.borrow().clone();
                     let url = reqs[last - 1].1.url.rsplit('/').next().unwrap().to_string();
+                    for u in while_blocked {
+                        serve(&mut w, &shared, Some(u), &mut 0);
+                        w.run_tasks(100);
+                    }
                     let mut s = last - 1;
                     serve(&mut w, &shared, Some(&url), &mut s);
                     assert!(w.blocking_script_ready());
@@ -151,6 +161,17 @@ fn document_write() {
     let html = r#"<!DOCTYPE html><body><script>document.write('<p id=w>escrito</p><script>window.w2 = document.getElementById("w").textContent<\/script>');</script><span>fin</span></body>"#;
     let (mut w, _) = load(html, &[], &[], &[]);
     assert_eq!(js(&mut w, "w2 + ':' + document.body.children.length + ':' + document.body.lastElementChild.tagName"), "escrito:4:SPAN");
+}
+
+/// Con el analizador detenido en un script externo no hay punto de insercion: lo que escriba uno
+/// asincrono que llega entonces se ignora, y el que lo detiene escribe despues en su sitio.
+#[test]
+fn an_async_script_does_not_write_while_the_parser_waits() {
+    let html = "<!DOCTYPE html><body><script>const s = document.createElement('script'); s.src = 'a.js'; document.head.append(s);</script><script src=b.js></script><p id=end>";
+    let files = [("a.js", "window.a = 1; document.write('<p id=lost>')"), ("b.js", "document.write('<p id=kept>')")];
+    let (mut w, sh) = load_with(html, &files, &["a.js"], &[], &[]);
+    assert_eq!(js(&mut w, "a + ' ' + [...document.querySelectorAll('p')].map(p => p.id).join()"), "1 kept,end");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
 
 #[test]

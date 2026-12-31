@@ -3921,6 +3921,15 @@ mod tests {
         assert_eq!(none, Watch { ping: None, ..w });
     }
 
+    #[test]
+    fn a_tab_has_frame_processes_in_step_with_the_memory() {
+        // Ni menos de los que pide una portada con publicidad, ni sin tope en un equipo grande.
+        assert_eq!(frame_processes_for(2 << 30), 32);
+        assert_eq!(frame_processes_for(8 << 30), 64);
+        assert_eq!(frame_processes_for(64 << 30), 128);
+        assert_eq!(HostConfig::default().frame_processes, frame_processes_for(sillar_sys::system::memory_status().unwrap().total_physical));
+    }
+
     /// Mensajes aceptados enviando a ritmo fijo durante `secs` segundos, o `None` si nunca se corta.
     fn cut_after(per_second: u32, secs: u32) -> Option<u32> {
         let start = Instant::now();

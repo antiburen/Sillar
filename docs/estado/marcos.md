@@ -24,6 +24,11 @@ cada 128 MB de memoria del equipo). Pasado ese tope, un marco que necesite un pr
 si no hay, el que menos documentos lleve) y, si no hay ninguno, se abre uno más. **Pasado el tope pueden convivir en un
 proceso documentos aislados de sitios distintos**, nunca con uno que tenga su origen.
 
+El `name` del elemento es el `window.name` del documento que carga, entero hasta 2 MiB: los contenedores de anuncios pasan
+por él la creatividad, cientos de KiB (antes se cortaba a 64 KiB y el hueco quedaba vacío). Los de más de 1 KiB no sirven de
+destino de enlaces ni se guardan en el historial, y entre todos los marcos de una pestaña no pasan de 32 MiB (el que no cabe
+llega vacío). Chrome no pone tope conocido (16 MB comprobados).
+
 El documento inicial de un marco en blanco (sin `src` o con `about:blank`, sin `srcdoc`) existe en cuanto el elemento entra en el
 documento y es del mismo origen: `contentWindow` y `contentDocument` dan su ventana y su documento de verdad, con sus propios
 globales (`contentWindow.Array`, `eval`...), y desde dentro `parent`, `top` y `frameElement` dan los de quien lo contiene. Es otro
@@ -110,6 +115,10 @@ cursor lo pinta la página encima del hueco, siguiendo el desplazamiento del mar
 Con Chrome difiere que la lista de un `<select>`, las sugerencias de `<datalist>` y los selectores de fecha y hora se
 dibujan **dentro del hueco del marco** y se recortan a él (Chrome los saca por encima de la página): en un marco pequeño,
 con el ratón solo se alcanza lo que cabe, y con el teclado todo. Los selectores de fecha y hora no se abren si no caben.
+
+**Todavía no: un marco con dirección dentro de un documento en blanco no carga** (`<iframe src>` puesto o escrito en él, del
+origen que sea; Chrome sí). Hay publicidad que se monta así y queda el hueco vacío. Además, lo que un documento en blanco manda
+con `postMessage` a una ventana de otro proceso llega con la página como `source`, y la respuesta no vuelve a él.
 
 **Todavía no**: `_self` en un marco en blanco dentro de otro, y el ajuste de `scroll-snap` tras un gesto de panel táctil. En
 estos documentos no actúa el autorrelleno (tampoco el de contraseñas) ni se guarda el texto de sus formularios.

@@ -9,7 +9,7 @@
 use crate::frame_forms::MAX_DEPTH;
 use crate::host::Processes;
 use crate::{FrameShown, FrameSource};
-use sillar_protocol::{FrameId, HistoryView, PageId};
+use sillar_protocol::{FrameId, HistoryView, PageId, limits};
 use sillar_url::Url;
 use std::sync::Arc;
 
@@ -101,7 +101,9 @@ impl Processes {
             }
         }
         path.reverse();
-        Some((at.parent, Arc::new(Place { path, name: mine.name.clone(), parent })))
+        // Un nombre que no sirve de destino (una creatividad entera) no se guarda con el historial.
+        let name = if mine.name.len() <= limits::MAX_FRAME_NAME { mine.name.clone() } else { String::new() };
+        Some((at.parent, Arc::new(Place { path, name, parent })))
     }
 
     /// El marco recien creado tenia algo en la entrada a la que vuelve la pestana: carga eso, una

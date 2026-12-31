@@ -487,6 +487,17 @@ impl Processes {
         self.frame_of(page).map_or(page, |f| f.1.top)
     }
 
+    /// El nombre de un marco que no sirve de destino solo se guarda mientras quepa entre los de la
+    /// pestana ([`limits::MAX_LONG_NAMES_PER_TAB`]): lo manda el renderer de su documento.
+    fn long_name_fits(&self, top: PageId, id: FrameId, len: usize) -> bool {
+        if len <= limits::MAX_FRAME_NAME {
+            return true;
+        }
+        let others = self.frames.iter().filter(|(i, f)| **i != id && f.top == top);
+        let held: usize = others.map(|(_, f)| f.name.len()).filter(|&n| n > limits::MAX_FRAME_NAME).sum();
+        long_names_fit(held, len)
+    }
+
     fn child_frame(&self, page: PageId, key: u32) -> Option<FrameId> {
         self.pages.get(&page)?.tree.children.iter().copied().find(|f| self.frames.get(f).is_some_and(|x| x.key == key))
     }
@@ -774,7 +785,7 @@ impl Processes {
         replace: bool,
         parsed: bool,
     ) {
-        let (name, look) = name;
+        let (mut name, look) = name;
         let Some(p) = self.pages.get(&page) else { return };
         let Some(pctx) = p.ctx.as_ref() else { return };
         let parent_origin = pctx.origin.clone();
@@ -837,6 +848,9 @@ impl Processes {
                 id
             }
         };
+        if !self.long_name_fits(top, id, name.len()) {
+            name.clear();
+        }
         // Un marco nuevo o con otro nombre cambia lo que las demas ventanas saben del arbol.
         let renamed = self.frames.get(&id).is_some_and(|f| f.name != name);
         let flags = sandbox::inherit(parent_flags, flags);
@@ -2707,6 +2721,11 @@ impl Processes {
     }
 }
 
+/// Si un nombre largo de `len` bytes cabe con los `held` que la pestana ya guarda.
+fn long_names_fit(held: usize, len: usize) -> bool {
+    held.saturating_add(len) <= limits::MAX_LONG_NAMES_PER_TAB
+}
+
 /// Motivo con el que se termina un renderer que solo aloja marcos y no responde.
 pub(crate) fn hung_reason() -> GoneReason {
     GoneReason::Killed(crate::strings::FRAME_HUNG.into())
@@ -2718,6 +2737,15 @@ mod tests {
 
     fn image(w: u32, h: u32, px: [u8; 4]) -> Arc<sillar_gfx::Image> {
         sillar_gfx::Image::new(w, h, px.repeat((w * h) as usize)).unwrap()
+    }
+
+    #[test]
+    fn long_frame_names_fit_up_to_the_budget_of_the_tab() {
+        let budget = limits::MAX_LONG_NAMES_PER_TAB;
+        assert!(long_names_fit(0, limits::MAX_WINDOW_NAME));
+        assert!(long_names_fit(budget - limits::MAX_WINDOW_NAME, limits::MAX_WINDOW_NAME));
+        assert!(!long_names_fit(budget - limits::MAX_WINDOW_NAME + 1, limits::MAX_WINDOW_NAME));
+        assert!(!long_names_fit(usize::MAX, 1));
     }
 
     #[test]

@@ -500,6 +500,7 @@ limits: const MAX_INPUT_PURPOSE: u8
 limits: const MAX_INPUT_TEXT: usize
 limits: const MAX_INTEGRITY: usize
 limits: const MAX_LOCK_SNAPSHOT: usize
+limits: const MAX_LONG_NAMES_PER_TAB: usize
 limits: const MAX_MESSAGE: usize
 limits: const MAX_MESSAGE_PORTS: usize
 limits: const MAX_META_CSP: usize

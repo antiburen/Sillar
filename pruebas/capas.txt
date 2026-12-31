@@ -301,6 +301,7 @@ excepcion sillar-engine-paint     1654  2027-06-30  crate nuevo: su tamano al se
 excepcion sillar-engine-controls 1452  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-host             25100  2027-03-31  solo en esta version: en la siguiente ya esta partido (sillar-broker, sillar-host-idb)
 excepcion sillar-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-webapi-codecs   2831  2027-06-30  sin los decodificadores: su tamano mas un 10 %
 excepcion sillar-webapi-decoders 4031  2027-06-30  crate nuevo: su tamano al separarlo de sillar-webapi-codecs mas un 10 %
