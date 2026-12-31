@@ -28,6 +28,13 @@ pub struct Place {
 }
 
 impl Place {
+    /// Un nombre que no sirve de destino (una creatividad entera) no se guarda con el historial. Lo
+    /// guardado en el disco y lo que hay en la pagina tienen que salir de aqui para ser iguales.
+    pub fn new(path: Vec<u32>, name: &str, parent: String) -> Place {
+        let name = if name.len() <= limits::MAX_FRAME_NAME { name.to_owned() } else { String::new() };
+        Place { path, name, parent }
+    }
+
     /// Lo que ocupa.
     pub fn size(&self) -> usize {
         4 * self.path.len() + self.name.len() + self.parent.len()
@@ -101,9 +108,7 @@ impl Processes {
             }
         }
         path.reverse();
-        // Un nombre que no sirve de destino (una creatividad entera) no se guarda con el historial.
-        let name = if mine.name.len() <= limits::MAX_FRAME_NAME { mine.name.clone() } else { String::new() };
-        Some((at.parent, Arc::new(Place { path, name, parent })))
+        Some((at.parent, Arc::new(Place::new(path, &mine.name, parent))))
     }
 
     /// El marco recien creado tenia algo en la entrada a la que vuelve la pestana: carga eso, una

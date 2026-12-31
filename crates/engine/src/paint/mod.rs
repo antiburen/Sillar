@@ -1084,7 +1084,7 @@ impl<'a> Painter<'a> {
                 Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w / k, r.h / k), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
-            let deps = if pics.used { None } else { Deps::of(self.v, self.doc, n, pics.refs) };
+            let deps = if pics.used || pics.untracked { None } else { Deps::of(self.v, self.doc, n, pics.refs) };
             let key = if pics.used { (u64::MAX, u64::MAX, u64::MAX) } else { key };
             let old = self.canvas.vectors.remove(&n);
             // Si sale igual, se conserva la anterior para no repintarla.

@@ -374,8 +374,8 @@ pub fn render(
     *pics = r.pics;
     let mut refs = r.refs.into_inner();
     if refs.len() > MAX_REFS {
-        // Demasiadas para seguirlas: que no se guarde nada que dependa de ellas.
-        pics.used = true;
+        // Demasiadas para seguirlas: lo dibujado vale mientras no cambie nada del documento.
+        pics.untracked = true;
         refs.clear();
     }
     pics.refs = refs;

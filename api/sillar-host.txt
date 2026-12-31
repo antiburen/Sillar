@@ -39,6 +39,7 @@ OriginFiles:: fn open_profile(&mut self, dir: &Path, encrypt: bool)
 Pace:: fn consumed(&self, bytes: usize)
 Pace:: fn new(process: Arc<AtomicUsize>) -> Arc<Pace>
 Pace:: fn release(&self)
+Place:: fn new(path: Vec<u32>, name: &str, parent: String) -> Place
 Place:: fn size(&self) -> usize
 Processes:: fn abandon(&mut self, page: PageId, after_ms: u32)
 Processes:: fn agent_elsewhere(&self, shown: PageId, parked: PageId) -> bool

@@ -309,8 +309,8 @@ mod part {
 struct Painter<'a> {
     l: &'a Layout,
     out: Vec<PaintItem>,
-    /// Los [`Listed::local`] de `out`, uno por orden.
-    local: Vec<Rect>,
+    /// Los [`Listed::local`] de `out`, uno por orden, si se guardan.
+    local: Option<Vec<Rect>>,
     shared: &'a Prepared,
     /// Caja cuyo fondo se pinto en el lienzo.
     canvas: u32,
@@ -332,13 +332,17 @@ impl<'a> Painter<'a> {
             i => place(local, self.shared.origin[i as usize]),
         };
         self.out.push(PaintItem { kind, rect, bx, placed, item: NONE });
-        self.local.push(local);
+        if let Some(l) = &mut self.local {
+            l.push(local);
+        }
     }
 
     /// Lo que no tiene rectangulo, o no en las coordenadas de su fragmento.
     fn push_still(&mut self, kind: PaintKind, rect: Rect, bx: u32, placed: u32, item: u32) {
         self.out.push(PaintItem { kind, rect, bx, placed, item });
-        self.local.push(STILL);
+        if let Some(l) = &mut self.local {
+            l.push(STILL);
+        }
     }
 
     /// Cierra un par; si no contiene nada, desaparece entero.
@@ -354,7 +358,9 @@ impl<'a> Painter<'a> {
         };
         if self.out.last().is_some_and(|i| opens(i.kind)) {
             self.out.pop();
-            self.local.pop();
+            if let Some(l) = &mut self.local {
+                l.pop();
+            }
         } else {
             self.push(kind, Rect::default(), NONE, NONE);
         }
@@ -1000,9 +1006,14 @@ impl Layout {
             self.prepared.get_or_init(|| self.prepare())
         };
         let mut p = self.painter(shared, top != 0);
+        // Con raices aparte, anclas o caras de espaldas, desplazar puede cambiar algo mas que las
+        // posiciones: esa lista no se podra mover.
+        let movable = top == 0 && self.tree.islands.is_empty() && self.tree.anchored.is_empty() && shared.turned.is_empty();
         if top == 0 {
             p.out.reserve(self.listed.get());
-            p.local.reserve(self.listed.get());
+        }
+        if movable {
+            p.local = Some(Vec::with_capacity(self.listed.get()));
         }
         if top != 0 {
             p.layer(top, true);
@@ -1020,10 +1031,7 @@ impl Layout {
         if top == 0 {
             self.listed.set(p.out.len());
         }
-        // Con raices aparte, anclas o caras de espaldas, desplazar puede cambiar algo mas que las
-        // posiciones.
-        let movable = top == 0 && self.tree.islands.is_empty() && self.tree.anchored.is_empty() && shared.turned.is_empty();
-        Listed { items: p.out, local: if movable { p.local } else { Vec::new() } }
+        Listed { items: p.out, local: p.local.unwrap_or_default() }
     }
 
     /// La matriz del `PushTransform` del fragmento colocado `i`, cuyo padre empieza en `up`.
@@ -1067,7 +1075,7 @@ impl Layout {
     }
 
     fn painter<'a>(&'a self, shared: &'a Prepared, island: bool) -> Painter<'a> {
-        Painter { l: self, shared, out: Vec::new(), local: Vec::new(), canvas: NONE, transforms: 0, island }
+        Painter { l: self, shared, out: Vec::new(), local: None, canvas: NONE, transforms: 0, island }
     }
 
     /// Lo que hay que saber del arbol entero para pintar cualquiera de sus partes.

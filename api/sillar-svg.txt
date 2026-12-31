@@ -58,6 +58,7 @@ hit: fn path_contains(p: &Path, rule: FillRule, at: Point) -> bool
 image: Pictures.foreign: HashMap<NodeId, Arc<DisplayList>>
 image: Pictures.nesting: u8
 image: Pictures.refs: Vec<(Box<str>, Option<NodeId>)>
+image: Pictures.untracked: bool
 image: Pictures.used: bool
 image: Pictures.zoom: f32
 image: struct Pictures

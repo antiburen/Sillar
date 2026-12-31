@@ -174,6 +174,17 @@ fn an_async_script_does_not_write_while_the_parser_waits() {
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
 }
 
+/// Acabado el analisis, el `write` del aviso de error de un script asincrono abre el documento y
+/// escribe en el nuevo: no puede borrarlo y perder el texto.
+#[test]
+fn the_error_handler_of_an_async_script_writes_a_new_document() {
+    let html = "<!DOCTYPE html><body><p id=old><script>const s = document.createElement('script'); s.src = 'falta.js';\
+        s.onerror = () => { document.write('<p id=one>'); document.write('<p id=two>'); document.close(); }; document.head.append(s);</script>";
+    let (mut w, sh) = load(html, &[], &["falta.js"], &[]);
+    assert_eq!(js(&mut w, "[...document.querySelectorAll('p')].map(p => p.id).join()"), "one,two");
+    assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
+}
+
 #[test]
 fn csp_scripts() {
     let html = r#"<!DOCTYPE html><head><script>window.log = ['sin-nonce'];</script>

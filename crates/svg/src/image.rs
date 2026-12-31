@@ -32,11 +32,13 @@ pub struct Pictures {
     /// Las referencias por `id` que siguio el dibujo y a que llevaron (ver [`crate::resolve`]):
     /// con el propio `<svg>`, es de lo que depende.
     pub refs: Vec<(Box<str>, Option<NodeId>)>,
+    /// Siguio mas referencias de las que se apuntan: `refs` va vacio y no se sabe de que depende.
+    pub untracked: bool,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        Self { zoom: 1.0, used: false, nesting: 0, foreign: HashMap::new(), refs: Vec::new() }
+        Self { zoom: 1.0, used: false, nesting: 0, foreign: HashMap::new(), refs: Vec::new(), untracked: false }
     }
 }
 

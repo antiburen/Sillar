@@ -130,7 +130,7 @@ pub(crate) fn run_from_disk(steps: &[Vec<SessionFrame>], run: usize) -> Vec<Subf
             if !fits {
                 continue;
             }
-            let place = Place { path: f.path.clone(), name: f.name.clone(), parent: f.parent.clone() };
+            let place = Place::new(f.path.clone(), &f.name, f.parent.clone());
             let number = frames.iter().position(|p| *p == place).unwrap_or_else(|| {
                 frames.push(place.clone());
                 frames.len() - 1

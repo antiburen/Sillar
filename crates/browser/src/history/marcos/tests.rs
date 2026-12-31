@@ -3,6 +3,7 @@ use crate::app::tab::Transition;
 use crate::history::MAX_ENTRIES;
 use crate::profile::SessionFrames;
 use sillar_host::Asked;
+use sillar_protocol::limits;
 
 const FRAME: FrameId = 7;
 
@@ -273,6 +274,22 @@ fn the_frames_of_forgotten_sites_do_not_reach_the_disk_and_the_others_do_not_nam
         let FrameSource::Url(asked) = &item.source else { panic!("{:?}", item.source) };
         assert!(asked.initiator.as_ref().is_some_and(|o| o.is_opaque()));
     }
+}
+
+/// Una sesion de una version que guardaba nombres mas largos: el lugar tiene que salir igual que el
+/// que se calcula al volver a la pagina, o el marco no se repone.
+#[test]
+fn a_long_name_saved_by_an_older_version_gives_the_same_place_as_the_page() {
+    let mut t = tab(&["https://a.test/"]);
+    assert!(add(&mut t, 1, "https://m.test/", "", "https://a.test/"));
+    let mut got = saved_frames(&[(&t, 0)], 1 << 20, &|_| false);
+    let long = "n".repeat(limits::MAX_FRAME_NAME + 1);
+    got[0].steps.iter_mut().flatten().for_each(|f| f.name = long.clone());
+    let frame = got[0].steps.iter().flatten().next().unwrap();
+    let place = Place::new(frame.path.clone(), &long, frame.parent.clone());
+    let back = run_from_disk(&got[0].steps, 0);
+    let places: Vec<_> = back.iter().flat_map(|c| &c.0).map(|(_, item)| item.place.as_deref()).collect();
+    assert!(!places.is_empty() && places.iter().all(|p| *p == Some(&place)), "{places:?}");
 }
 
 #[test]

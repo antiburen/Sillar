@@ -4268,6 +4268,27 @@ fn svg_smil_cannot_make_a_link_run_script() {
     }
 }
 
+/// Un `<svg>` con mas referencias de las que se siguen se vuelve a convertir si cambia el documento,
+/// pero no en cada pintado.
+#[test]
+fn an_svg_with_hundreds_of_references_is_not_converted_on_every_paint() {
+    let mut t = Test::scripted();
+    let shapes: String = (0..300).map(|i| format!("<rect id=s{i} width=10 height=10 fill=red />")).collect();
+    let uses: String = (0..300).map(|i| format!("<use href='#s{i}' />")).collect();
+    t.load(&format!("<!DOCTYPE html><body style='margin:0;height:3000px'><svg width=100 height=100><defs>{shapes}</defs>{uses}</svg><p id=p>x"));
+    t.paint();
+    let first = t.page.svg_conversions();
+    for y in [1, 2, 3] {
+        t.js(&format!("scrollTo(0, {y}); 0"));
+        t.paint();
+    }
+    assert_eq!(t.page.svg_conversions(), first);
+    t.js("s299.setAttribute('fill', 'blue'); 0");
+    let shown = raster(&t.paint(), 100, 40);
+    assert_eq!(pixel(&shown, 100, 5, 2), (0, 0, 255));
+    assert_eq!(t.page.svg_conversions(), first + 1);
+}
+
 /// Un cambio solo vuelve a convertir los `<svg>` que dependen de el: el suyo, los que citan con
 /// `url()` o `<use>` lo que cambio y los que heredan un estilo. Los demas, y los que quedan fuera de
 /// la vista, no; y lo pintado es lo mismo.
