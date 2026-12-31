@@ -12,7 +12,7 @@ Child:: fn closing(&self) -> bool
 Child:: fn next_id(&self) -> u64
 Child:: fn refer(&self, referrer: &mut sillar_webapi_host::host::Referrer)
 Child:: fn script_from(&self, head: &ResponseHead)
-Child:: fn send(&self, m: Up)
+Child:: fn send(&self, mut m: Up)
 Classes:: fn get(&self, name: &str) -> ClassId
 Cls:: fn accessor(mut self, name: impl Into<Cow<'static, str>>, g: impl Hf, s: impl Hf) -> Self
 Cls:: fn ctor(mut self, f: impl Hf) -> Self
@@ -667,18 +667,18 @@ csp: fn check_eval(cx: &Cx, code: impl FnOnce() -> String) -> Option<String>
 csp: fn check_media(cx: &Cx, url: &str) -> bool
 csp: fn check_redirect(cx: &Cx, url: &Url, requested: &str) -> bool
 csp: fn check_sample(cx: &Cx, directive: &'static str, blocked: &str, sample: &str, ok: impl FnMut(&Policy) -> bool) -> bool
-csp: fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool
-csp: fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool
-csp: fn check_worker_redirect(cx: &Cx, u: &Url) -> bool
+csp: fn check_script_redirect(cx: &Cx, url: &str, requested: &str, nonce: &str) -> bool
+csp: fn check_worker_import(cx: &Cx, u: &Url, from: Option<&str>) -> bool
+csp: fn check_worker_redirect(cx: &Cx, u: &Url, requested: &str) -> bool
 csp: fn locate(cx: &Cx, rt: &sillar_js::Runtime, mark: u64)
 csp: fn mark(cx: &Cx) -> u64
 csp: fn media_lists(cx: &Cx) -> Vec<Vec<String>>
 csp: fn place(cx: &Cx, mark: u64, site: Option<Site>)
-csp: fn report_blocked_as(cx: &Cx, blocked: &str, directive: &'static str, names: &[&str])
+csp: fn report_blocked_as(cx: &Cx, blocked: &str, requested: &str, directive: &'static str, names: &[&str])
 csp: fn report_raw(cx: &Cx, directive: String, blocked: String, original: String, report_only: bool)
-csp: fn report_redirect_blocked(cx: &Cx, blocked: &str)
+csp: fn report_redirect_blocked(cx: &Cx, blocked: &str, requested: &str)
 csp: fn report_sink(cx: &Cx, sink: &str, input: &str) -> bool
-csp: fn report_worker_import(cx: &Cx, u: &Url, redirected: bool)
+csp: fn report_worker_import(cx: &Cx, u: &Url, from: Option<&str>)
 csp: fn requires_trusted(cx: &Cx) -> bool
 csp: fn script_lists(cx: &Cx, nonce: &str) -> Vec<Vec<String>>
 csp: fn source_lists(cx: &Cx, names: &[&str]) -> Vec<Vec<String>>
@@ -1896,7 +1896,7 @@ scripts: ScriptState.compiling: usize
 scripts: ScriptState.current: Option<NodeId>
 scripts: ScriptState.dcl_fired: bool
 scripts: ScriptState.defer: Vec<Pending>
-scripts: ScriptState.fetches: HashMap<RequestId, (Vec<u8>, Option<String>, u16, String)>
+scripts: ScriptState.fetches: HashMap<RequestId, (Vec<u8>, Option<String>, u16, String, String)>
 scripts: ScriptState.ignore_writes: u32
 scripts: ScriptState.in_order: Vec<Pending>
 scripts: ScriptState.module_nodes: Vec<NodeId>
@@ -2009,6 +2009,7 @@ worker: Child.name: String
 worker: Child.next_req: Cell<u64>
 worker: Child.on_screen: Arc<AtomicBool>
 worker: Child.opaque: std::cell::Cell<bool>
+worker: Child.opaque_origin: bool
 worker: Child.pending: Arc<AtomicUsize>
 worker: Child.referrer: RefCell<ScriptReferrer>
 worker: Child.service: bool
@@ -2112,6 +2113,7 @@ worker: NetRequest.integrity: String
 worker: NetRequest.keepalive: bool
 worker: NetRequest.method: String
 worker: NetRequest.mode: String
+worker: NetRequest.opaque_origin: bool
 worker: NetRequest.paced: bool
 worker: NetRequest.priority: Priority
 worker: NetRequest.progress: bool
@@ -2154,7 +2156,7 @@ worker: Up::Media(Box<MediaUp>, usize)
 worker: Up::Message(Vec<Item>, usize)
 worker: Up::NetRead(u64, usize)
 worker: Up::Port(u64, Vec<Item>, usize)
-worker: Up::RefusedImport(String, bool)
+worker: Up::RefusedImport(String, Option<String>)
 worker: Up::Sw(Vec<u8>)
 worker: Up::WorkletPort(u64, Vec<Item>, usize, sillar_shmem::pool::Charge)
 worker: Up::WsAbort(u64)
@@ -2213,7 +2215,7 @@ worker: fn own_worker_id(cx: &Cx) -> u32
 worker: fn port_from_window(cx: &Cx, target: u64, data: &[u8], ports: &[(u64, u64)])
 worker: fn port_ids(items: &[Item]) -> Vec<(u64, u64)>
 worker: fn port_incoming(cx: &Cx, rt: &mut Runtime, target: u64, items: Vec<Item>) -> Res<()>
-worker: fn report_blocked(cx: &Cx, id: RequestId, blocked: &str)
+worker: fn report_blocked(cx: &Cx, id: RequestId, blocked: &str, requested: &str)
 worker: fn route_port(cx: &Cx, from: u32, target: u64, items: Vec<Item>)
 worker: fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Vec<Item>>
 worker: fn set_wasm_clone(h: WasmClone)

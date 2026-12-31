@@ -6,7 +6,7 @@ use crate::host::{HostMsg, PageEvent, Processes};
 use sillar_fswrite::Temp;
 use sillar_protocol::{DocumentId, PageId, ToBrowser, ToRenderer, limits, print_reply};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// El PDF a medias de una pagina.
 pub(crate) struct Printing {
@@ -52,6 +52,7 @@ impl Processes {
         if self.printing(page) {
             return false;
         }
+        let Some(target) = written_as(&target) else { return false };
         let Ok(temp) = Temp::beside(&target, self.cfg.fs.journal.as_deref()) else { return false };
         self.printing.insert(page, Printing { host, target, written: 0, temp: Some(temp), failed: false });
         true
@@ -176,6 +177,12 @@ impl Processes {
     }
 }
 
+/// `target` con su carpeta ya resuelta (con los enlaces que tenga puestos quien la eligio), que
+/// es como la quiere [`Temp`].
+fn written_as(target: &Path) -> Option<PathBuf> {
+    Some(std::fs::canonicalize(target.parent()?).ok()?.join(target.file_name()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +195,7 @@ mod tests {
 
     /// Un trabajo como el que apunta `print_to`, del renderer 1.
     fn job(p: &mut Processes, target: &Path) {
+        let target = &written_as(target).unwrap();
         let temp = Temp::beside(target, None).unwrap();
         p.printing.insert(7, Printing { host: 1, target: target.into(), written: 0, temp: Some(temp), failed: false });
     }

@@ -266,6 +266,7 @@ fn clear_cookies(client: &sillar_net::Client, filter: &sillar_net::ClearFilter) 
     client.clear_client_hints(filter);
     // Y las contrasenas de la autenticacion HTTP: todas, que van por origen.
     client.forget_logins();
+    client.forget_tls_sessions();
 }
 
 /// Ejecuta la aplicacion. Devuelve el codigo de salida.

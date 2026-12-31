@@ -158,15 +158,17 @@ fn redirect_to_a_blocked_url_fails() {
     let log = js(&mut w, "log.join('|')");
     assert!(log.contains("fetch negado") && log.contains("xhr error") && log.contains("bien https://ok.test/otra"), "{log}");
     assert!(!log.contains("fetch ok") && !log.contains("xhr load"), "{log}");
-    // Redireccion a otro origen: el aviso solo lleva su origen (blockedURI), sin camino.
-    assert!(log.matches("csp:connect-src:connect-src:https://evil.test:true").count() == 2, "{log}");
-    assert!(!log.contains("evil.test/r2") && !log.contains("evil.test/x2"), "{log}");
+    // Una redireccion negada se avisa con la URL pedida: del destino no se dice nada.
+    for url in ["https://ok.test/r", "https://ok.test/x"] {
+        assert_eq!(log.matches(&format!("csp:connect-src:connect-src:{url}:true")).count(), 1, "{log}");
+    }
+    assert!(!log.contains("evil"), "{log}");
     assert_eq!(*sh.aborted.borrow(), ids[..2].to_vec());
 }
 
 /// Redireccion que el integrador no siguio por la CSP (`fetch_blocked`): la peticion falla y se
-/// avisa con el origen negado; si el integrador manda mas que un origen, se queda en el origen.
-/// Tambien para las balizas, que no esperan respuesta.
+/// avisa con la URL pedida, sin decir nada del destino. Tambien para las balizas, que no esperan
+/// respuesta.
 #[test]
 fn integrator_blocked_redirects() {
     let (mut w, sh) = page(POLICY);
@@ -187,19 +189,21 @@ fn integrator_blocked_redirects() {
     for (_, lists) in &reqs {
         assert_eq!(*lists, vec![vec!["'self'".to_string(), "https://ok.test".to_string()]]);
     }
-    w.fetch_blocked(reqs[0].0, "https://evil.test");
-    w.fetch_blocked(reqs[1].0, "https://evil.test/camino?secreto=1");
-    w.fetch_blocked(reqs[2].0, "https://evil.test");
+    w.fetch_blocked(reqs[0].0, "https://evil.test", "https://ok.test/r#parte");
+    w.fetch_blocked(reqs[1].0, "https://evil.test/camino?secreto=1", "https://ok.test/x");
+    w.fetch_blocked(reqs[2].0, "https://evil.test", "https://ok.test/b");
     // Algo que no es un origen no se avisa.
-    w.fetch_blocked(reqs[2].0, "no es una url");
+    w.fetch_blocked(reqs[2].0, "no es una url", "https://ok.test/b");
     for (id, _) in &reqs {
         w.fetch_finished(*id, false);
     }
     w.run_tasks(10);
     let log = js(&mut w, "log.join('|')");
     assert!(log.contains("fetch negado") && log.contains("xhr error"), "{log}");
-    assert_eq!(log.matches("csp:connect-src:connect-src:https://evil.test:true").count(), 3, "{log}");
-    assert!(!log.contains("camino") && !log.contains("secreto"), "{log}");
+    for url in ["r", "x", "b"] {
+        assert_eq!(log.matches(&format!("csp:connect-src:connect-src:https://ok.test/{url}:true")).count(), 1, "{log}");
+    }
+    assert!(!log.contains("evil") && !log.contains("parte"), "{log}");
 }
 
 /// `Content-Security-Policy-Report-Only`: avisa (con `disposition` "report") y nunca bloquea, ni
@@ -275,11 +279,12 @@ fn blocked_script_redirects_are_reported() {
     let (id, lists) = sh.fetches.borrow().iter().map(|f| (f.0, f.1.csp_src.clone())).next().unwrap();
     // El script lleva su `script-src` para los saltos.
     assert_eq!(lists, vec![vec!["'self'".to_string(), "https://ok.test".to_string(), "'unsafe-inline'".to_string()]]);
-    w.fetch_blocked(id, "https://evil.test/x.js");
+    w.fetch_blocked(id, "https://evil.test/x.js", "https://ok.test/s.js");
     w.fetch_finished(id, false);
     w.run_tasks(10);
     let log = js(&mut w, "log.join('|')");
-    assert!(log.contains("csp:script-src-elem:script-src-elem:https://evil.test:true:enforce") && log.contains("error"), "{log}");
+    assert!(log.contains("csp:script-src-elem:script-src-elem:https://ok.test/s.js:true:enforce") && log.contains("error"), "{log}");
+    assert!(!log.contains("evil"), "{log}");
 }
 
 /// Un modulo redirigido a donde `script-src` no deja no se evalua: la ventana comprueba la URL
@@ -302,7 +307,8 @@ fn redirected_module_to_a_blocked_origin_fails() {
     w.fetch_finished(id, true);
     w.run_tasks(20);
     let log = js(&mut w, "log.join('|') + '|' + (globalThis.malo === undefined)");
-    assert!(log.contains("fallo") && log.contains("csp:script-src-elem:script-src-elem:https://evil.test") && log.ends_with("|true"), "{log}");
+    assert!(log.contains("fallo") && log.contains("csp:script-src-elem:script-src-elem:https://ok.test/m.js:") && log.ends_with("|true"), "{log}");
+    assert!(!log.contains("evil"), "{log}");
 }
 
 /// `form-action` y `base-uri` en la ventana: un envio negado no navega (y se avisa); un `<base>`

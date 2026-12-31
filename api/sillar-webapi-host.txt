@@ -399,6 +399,7 @@ csp: fn enforced_lists<'a>(policies: &'a [Policy], pick: impl FnMut(&'a Policy) 
 csp: fn evaluate<'a>(policies: &'a [Policy], mut ok: impl FnMut(&Policy) -> bool) -> Verdict<'a>
 csp: fn integrity_matches(list: &str, mut digest: impl FnMut(DigestAlgorithm) -> Option<Vec<u8>>) -> bool
 csp: fn redirect_allowed(lists: &[Vec<String>], url: &Url, doc: &Url) -> bool
+csp: fn report_url(requested: &str) -> String
 csp: fn response_policies(headers: &[(String, String)]) -> Vec<Policy>
 csp: fn violation_message(directive: &str, blocked: &str, report_only: bool) -> String
 csp: struct Policy
@@ -758,6 +759,7 @@ host: FetchRequest.integrity: String
 host: FetchRequest.keepalive: bool
 host: FetchRequest.method: String
 host: FetchRequest.mode: String
+host: FetchRequest.opaque_origin: bool
 host: FetchRequest.paced: bool
 host: FetchRequest.priority: Priority
 host: FetchRequest.progress: bool
@@ -998,7 +1000,7 @@ host: Host: fn private_files(&mut self) -> bool
 host: Host: fn prompt(&mut self, message: &str, default: &str) -> Option<String>
 host: Host: fn random_bytes(&mut self, out: &mut [u8])
 host: Host: fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<Rect>
-host: Host: fn refused_import(&mut self, _url: &str, _redirected: bool)
+host: Host: fn refused_import(&mut self, _url: &str, _from: Option<&str>)
 host: Host: fn register_property(&mut self, registration: sillar_css::Registration) -> bool
 host: Host: fn reload(&mut self)
 host: Host: fn report_invalid(&mut self, doc: &Document, node: NodeId)
@@ -1329,6 +1331,7 @@ host: WsNotice::Error
 host: WsNotice::Opened { protocol: String, extensions: String }
 host: WsNotice::Sent(usize)
 host: WsNotice::Text(String)
+host: WsOpen.opaque_origin: bool
 host: WsOpen.protocols: Vec<String>
 host: WsOpen.url: String
 host: WsOpen.worker: u32

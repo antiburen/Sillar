@@ -2510,6 +2510,7 @@ pub(crate) fn fetch_request(r: &w::FetchRequest) -> host::FetchRequest {
         headers: r.headers.clone(),
         body: r.body.clone(),
         files: r.files.clone(),
+        opaque_origin: r.opaque_origin,
         cache: match r.cache.as_str() {
             "no-store" => C::NoStore,
             "reload" => C::Reload,

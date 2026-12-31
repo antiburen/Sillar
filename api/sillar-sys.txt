@@ -118,6 +118,7 @@ Patience:: fn new(now: Instant) -> Patience
 Patience:: fn round(&mut self, asked: Duration, now: Instant) -> Duration
 Peer:: fn process(handle: BorrowedHandle<'a>) -> Peer<'a>
 Peer:: fn this_process() -> Peer<'static>
+Pinned:: fn holds(&self, file: &File) -> io::Result<()>
 PowerRequest:: fn new(keep: Keep, reason: &str) -> io::Result<PowerRequest>
 Process:: fn borrowed(&self) -> BorrowedProcess<'_>
 Process:: fn image_path(&self) -> io::Result<PathBuf>
@@ -177,8 +178,10 @@ TimeOffsets:: fn is_dst(&self) -> bool
 TimeOffsets:: fn standard_minutes(&self) -> i32
 TlsError:: fn certificate(&self) -> Option<&CertificateInfo>
 TlsError:: fn is_certificate_error(&self) -> bool
+TlsSessions:: fn new() -> Result<TlsSessions, TlsError>
 TlsStream:: fn connect(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError>
 TlsStream:: fn connect_apart(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError>
+TlsStream:: fn connect_in(stream: S, server_name: &str, alpn: &[&[u8]], sessions: &TlsSessions) -> Result<TlsStream<S>, TlsError>
 TlsStream:: fn get_mut(&mut self) -> &mut S
 TlsStream:: fn get_ref(&self) -> &S
 TlsStream:: fn info(&self) -> &ConnectionInfo
@@ -380,6 +383,7 @@ impl NamedProbe
 impl Packet
 impl Patience
 impl Peer<'static>
+impl Pinned
 impl PowerRequest
 impl Process
 impl ReauthPrompt
@@ -394,6 +398,7 @@ impl SystemGcm for AesGcmKey
 impl ThreadBoost
 impl TimeOffsets
 impl TlsError
+impl TlsSessions
 impl VideoDecoder
 impl VideoFormat
 impl VideoFrame
@@ -459,6 +464,7 @@ ipc::shm: struct Peer<'a>(pub(super) os::PeerProcess<'a>)
 ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
 links: fn open(path: &Path) -> io::Result<File>
+links: fn open_partial(part: &Path, offset: u64) -> io::Result<File>
 links: fn open_resolved(path: &Path) -> io::Result<File>
 links: fn pin(path: &Path) -> io::Result<Pinned>
 links: fn symlink_dir(target: &Path, link: &Path) -> io::Result<()>
@@ -797,6 +803,7 @@ tls: fn trust_files() -> io::Result<TrustFiles>
 tls: fn verify_chain(server_name: &str, chain: &[Vec<u8>]) -> Result<(Vec<CertificateInfo>, bool), TlsError>
 tls: struct CertificateInfo
 tls: struct ConnectionInfo
+tls: struct TlsSessions(os::Sessions)
 tls: struct TlsStream<S>(os::TlsStream<S>)
 tls: struct TrustFiles
 tls: use windows::set_test_root

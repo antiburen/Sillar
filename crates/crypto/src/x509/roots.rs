@@ -19,6 +19,7 @@ use sillar_sys::tls::TrustFiles;
 use super::Certificate;
 use super::chain::TrustAnchors;
 use super::local::{self, Item, Trust};
+use crate::der::{self, Reader};
 use crate::prim::Sha256;
 
 /// Principio del formato.
@@ -141,6 +142,22 @@ fn identity(c: &Certificate<'_>) -> Identity {
     (c.subject.to_vec(), c.spki.to_vec())
 }
 
+/// El `SubjectPublicKeyInfo` de un certificado, sin mirar nada de lo demas.
+fn public_key_of(certificate: &[u8]) -> Option<&[u8]> {
+    let mut outer = Reader::new(der::single(certificate, der::SEQUENCE)?);
+    let tbs = outer.expect(der::SEQUENCE)?;
+    let mut t = Reader::new(tbs);
+    t.optional(der::CTX0)?;
+    t.expect(der::INTEGER)?;
+    // Algoritmo, emisor, validez y sujeto.
+    for _ in 0..4 {
+        t.expect(der::SEQUENCE)?;
+    }
+    let rest = t.remaining();
+    t.expect(der::SEQUENCE)?;
+    Some(&rest[..rest.len() - t.remaining().len()])
+}
+
 /// Las anclas que salen de `list` y de los ficheros del sistema.
 pub fn trust_anchors(list: &List<'static>, files: &TrustFiles) -> TrustAnchors {
     let mut anchors = TrustAnchors::new();
@@ -160,8 +177,11 @@ pub fn trust_anchors(list: &List<'static>, files: &TrustFiles) -> TrustAnchors {
         for item in group.iter().flat_map(|f| local::read(f)) {
             match item {
                 Item::Cert(der, trust) if blocked || trust == Trust::Distrusted => {
-                    if let Ok(c) = Certificate::parse(&der) {
-                        anchors.distrust_key(c.spki);
+                    // Para quitar confianza basta la clave, aunque el certificado no sea DER
+                    // estricto; si ni eso se lee, no hay conexiones (`is_unreadable`).
+                    match public_key_of(&der) {
+                        Some(spki) => anchors.distrust_key(spki),
+                        None => anchors.mark_unreadable(),
                     }
                 }
                 Item::Key(spki, trust) if blocked || trust == Trust::Distrusted => anchors.distrust_key(&spki),

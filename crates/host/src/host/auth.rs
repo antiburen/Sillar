@@ -9,7 +9,6 @@ use crate::service_workers::Asker;
 use sillar_net::{CredentialsMode, Login, Request, ResponseHead};
 use sillar_protocol::{self as p, FrameId, PageId, RequestId, ToRenderer};
 use sillar_url::{Origin, Url};
-use std::sync::{Arc, Mutex};
 
 /// Cuerpo de un 401 que se guarda mientras se pregunta.
 const MAX_HELD: usize = 64 << 10;
@@ -77,14 +76,14 @@ pub(crate) enum Outcome {
 pub(crate) struct Held {
     request: Request,
     asker: Asker,
-    csp: Option<Arc<Mutex<Option<String>>>>,
+    csp: Option<broker::CspReport>,
     paced: bool,
     pub(crate) ask: Ask,
     waiting: Option<Box<Waiting>>,
 }
 
 impl Held {
-    pub(crate) fn new(request: &Request, asker: Asker, csp: Option<Arc<Mutex<Option<String>>>>, paced: bool) -> Option<Box<Held>> {
+    pub(crate) fn new(request: &Request, asker: Asker, csp: Option<broker::CspReport>, paced: bool) -> Option<Box<Held>> {
         let top = request.top_level_origin.clone()?;
         // Un cuerpo grande, que se suelta segun sale, no se retiene por si hay que repetirlo.
         let small = matches!(request.body, sillar_net::Body::Empty | sillar_net::Body::Bytes(_));

@@ -558,8 +558,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `default-src`) se aplica en el renderer a `fetch`, XHR, `EventSource` (que entonces cierra sin reintentar),
   `sendBeacon`, `WebSocket` y los módulos JSON, con `securitypolicyviolation`. Cada redirección la comprueba el
   navegador antes de conectar con su destino, con las políticas de las cabeceras y las del renderer (las de
-  `<meta>`), también en `no-cors`, en las balizas y en las `keepalive` de un documento retirado; el aviso solo lleva
-  el origen del destino. Un worker de red se rige por la CSP de la respuesta de su script y los de
+  `<meta>`), también en `no-cors`, en las balizas y en las `keepalive` de un documento retirado; el aviso lleva la
+  URL pedida, nada del destino. Un worker de red se rige por la CSP de la respuesta de su script y los de
   `blob:` y `data:` heredan la de la página. El navegador vuelve a comprobar la `connect-src` de cada WebSocket con las
   cabeceras de quien lo abre (documento, worker, `SharedWorker` o service worker), no con lo que diga el renderer; las
   políticas de `<meta>` solo las aplica el renderer. `EventSource`: sin

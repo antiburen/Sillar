@@ -221,6 +221,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
     let hint = Priority::hint(crate::domcore::get_attr(&cx.doc(), n, "fetchpriority").as_deref());
     let priority = hint.unwrap_or(if parser && !is_async && !defer { Priority::Auto } else { Priority::Low });
     let req = FetchRequest {
+        opaque_origin: false,
         url: url.as_str().to_string(),
         method: "GET".into(),
         headers: Vec::new(),
@@ -260,7 +261,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
         if parser && !defer && !is_async && in_head(&cx.doc()) || render.is_some() {
             (crate::areas::areas().perf_render_blocking)(cx, rt, id)?;
         }
-        cx.page.borrow_mut().scripts.fetches.insert(id, (Vec::new(), None, 0, nonce.clone()));
+        cx.page.borrow_mut().scripts.fetches.insert(id, (Vec::new(), None, 0, nonce.clone(), url.as_str().to_string()));
     }
     let mut p = cx.page.borrow_mut();
     let st = &mut p.scripts;
@@ -395,9 +396,9 @@ fn report(cx: &Cx, rt: &mut Runtime, r: Result<Value, sillar_js::JsError>) -> Re
 pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>, opaque: bool) -> bool {
     // Tras una redireccion (tambien la de una precarga que el elemento adopto), la URL final
     // tiene que estar permitida antes de ejecutar nada.
-    let nonce = cx.page.borrow().scripts.fetches.get(&id).map(|f| f.3.clone());
+    let nonce = cx.page.borrow().scripts.fetches.get(&id).map(|f| (f.3.clone(), f.4.clone()));
     let blocked = match (nonce, final_url) {
-        (Some(nonce), Some(u)) => !crate::csp::check_script_redirect(cx, u, &nonce),
+        (Some((nonce, requested)), Some(u)) => !crate::csp::check_script_redirect(cx, u, &requested, &nonce),
         _ => false,
     };
     let mut p = cx.page.borrow_mut();
@@ -435,7 +436,7 @@ pub fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
 }
 #[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool> {
-    let Some((bytes, charset, status, _)) = cx.page.borrow_mut().scripts.fetches.remove(&id) else { return Ok(false) };
+    let Some((bytes, charset, status, ..)) = cx.page.borrow_mut().scripts.fetches.remove(&id) else { return Ok(false) };
     let good = ok && (status == 0 || (200..300).contains(&status));
     let (bytes, charset) = match good && bytes.len() >= OFF_THREAD_BYTES {
         true => match compile_off_thread(cx, rt, id, bytes, charset) {

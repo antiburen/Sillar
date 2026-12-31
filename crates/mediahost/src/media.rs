@@ -220,6 +220,41 @@ pub(crate) struct Process {
     dead: AtomicBool,
     /// Secciones de `MediaSource` que le han llegado y aun no ha leido.
     pub(crate) sent: Mutex<mediastream::Sent>,
+    frame_pool: Mutex<FramePool>,
+}
+
+/// Bytes de memorias de fotogramas que puede llegar a tener un proceso de medios.
+const MAX_FRAME_MEMORY: usize = 2 << 30;
+
+/// Las memorias de fotogramas dadas a un proceso de medios. El conserva lo que recibe aunque aqui se
+/// suelte: las que ya nadie lee se reutilizan en vez de crear otras, y el total tiene tope.
+#[derive(Default)]
+struct FramePool(Vec<Arc<media::Shm>>);
+
+/// Por que no hay memoria de fotogramas.
+#[derive(Debug, PartialEq)]
+enum NoFrames {
+    /// El proceso pide mas de [`MAX_FRAME_MEMORY`].
+    TooMuch,
+    System,
+}
+
+impl FramePool {
+    fn take(&mut self, layout: FrameLayout, max: usize) -> Result<Arc<media::Shm>, NoFrames> {
+        // Por clases (cuatro por octava), para que tamanos parecidos compartan memoria.
+        let step = (layout.total_len().next_power_of_two() / 8).max(4096);
+        let len = layout.total_len().div_ceil(step) * step;
+        if let Some(free) = self.0.iter().find(|m| m.len() == len && Arc::strong_count(m) == 1) {
+            layout.unpublish(free);
+            return Ok(free.clone());
+        }
+        if self.0.iter().map(|m| m.len()).sum::<usize>() + len > max {
+            return Err(NoFrames::TooMuch);
+        }
+        let shm = Arc::new(media::Shm(SharedMemory::create(len).map_err(|_| NoFrames::System)?));
+        self.0.push(shm.clone());
+        Ok(shm)
+    }
 }
 
 impl Process {
@@ -276,9 +311,9 @@ pub(crate) struct Player {
     /// Ordenes recibidas antes de que hubiera proceso o reloj.
     pub early: Mutex<Early>,
     /// Fotogramas del video, para componerlos en la ventana.
-    frames: FrameSlot<media::Shm>,
+    frames: FrameSlot<Arc<media::Shm>>,
     /// Tras un cambio de tamano, la del nuevo mientras no tiene imagen.
-    next_frames: FrameSlot<media::Shm>,
+    next_frames: FrameSlot<Arc<media::Shm>>,
     /// Hacia el hilo que alimenta un reproductor de Media Source Extensions.
     mse: Mutex<Option<mediastream::MseSender>>,
     /// De incognito: decodifica en el proceso de GPU de ese perfil, que no mezcla pixeles con
@@ -316,6 +351,33 @@ pub(super) struct Output {
     page: PageId,
     id: PlayerId,
     host: u32,
+    sections: Option<Sections>,
+}
+
+/// Las secciones de una salida. Su renderer conserva lo que se le dio aunque la salida se cierre:
+/// se quedan para su siguiente salida, y asi no hay mas que las que tuvo abiertas a la vez.
+struct Sections {
+    frames: usize,
+    control: Arc<media::Shm>,
+    ring: Arc<media::Shm>,
+}
+
+impl Sections {
+    fn new(frames: usize) -> Option<Sections> {
+        let control = SharedMemory::create(sillar_media::shared::CONTROL_LEN).ok()?;
+        let ring = SharedMemory::create(sillar_media::shared::ring_len(frames)).ok()?;
+        Some(Sections { frames, control: Arc::new(media::Shm(control)), ring: Arc::new(media::Shm(ring)) })
+    }
+
+    /// Como recien creadas.
+    fn clear(&self) {
+        let zeros = [0u8; 4096];
+        for shm in [&self.control, &self.ring] {
+            for at in (0..shm.len()).step_by(zeros.len()) {
+                shm.write(at, &zeros[..zeros.len().min(shm.len() - at)]);
+            }
+        }
+    }
 }
 
 /// Tramas del anillo de una salida a `rate` muestras por segundo: un cuarto de segundo, de sobra
@@ -547,6 +609,8 @@ pub(crate) struct Inner {
     players: Mutex<HashMap<u32, Arc<Player>>>,
     /// Salidas de Web Audio, con numeros del mismo espacio que los reproductores (`next`).
     outputs: Mutex<HashMap<u32, Output>>,
+    /// Las secciones de salidas cerradas, por renderer (ver [`Sections`]).
+    spare: Mutex<HashMap<u32, Vec<Sections>>>,
     next: AtomicU32,
     listener: HubListener,
     audible: Mutex<HashMap<u32, PageId>>,
@@ -739,7 +803,8 @@ impl Inner {
                 }
             })
             .map_err(|e| (e.to_string(), false))?;
-        let p = Arc::new(Process { id, process, chan, idle: Mutex::new(None), dead: AtomicBool::new(false), sent: Mutex::default() });
+        let p =
+            Arc::new(Process { id, process, chan, idle: Mutex::new(None), dead: AtomicBool::new(false), sent: Mutex::default(), frame_pool: Mutex::default() });
         let limits = startup::Limits { stall: self.cfg.start_stall.unwrap_or(START_STALL), cpu_limit: self.cfg.start_cpu_limit.unwrap_or(START_CPU_LIMIT) };
         let (got, waited) = startup::wait(&rx, &p.process, 1, limits, &|| true);
         match got.first() {
@@ -927,13 +992,19 @@ impl Inner {
                     return;
                 }
                 let len = layout.total_len();
-                let Ok(shm) = SharedMemory::create(len) else { return p.fail(3, "memoria de video") };
                 let Some(proc) = lock(&p.process).clone() else { return };
-                let (Ok(a), Ok(b)) = (shm.share_with(p.renderer.peer(), SharedAccess::ReadOnly), shm.share_with(proc.process.peer(), SharedAccess::ReadWrite))
+                let taken = lock(&proc.frame_pool).take(layout, MAX_FRAME_MEMORY);
+                let shm = match taken {
+                    Ok(shm) => shm,
+                    Err(NoFrames::TooMuch) => return self.process_gone(owner, Some(id)),
+                    Err(NoFrames::System) => return p.fail(3, "memoria de video"),
+                };
+                let (Ok(a), Ok(b)) =
+                    (shm.0.share_with(p.renderer.peer(), SharedAccess::ReadOnly), shm.0.share_with(proc.process.peer(), SharedAccess::ReadWrite))
                 else {
                     return;
                 };
-                add_frames(&p.frames, &p.next_frames, FrameReader::new(media::Shm(shm), layout).map(|r| Arc::new(Mutex::new(r))));
+                add_frames(&p.frames, &p.next_frames, FrameReader::new(shm, layout).map(|r| Arc::new(Mutex::new(r))));
                 p.tell(MediaEvent::Frames { handle: a.0, len: len as u64, width, height });
                 proc.control(&ToMedia::Frames { player: key, handle: b.0, len: len as u64, width, height });
             }
@@ -1201,11 +1272,28 @@ impl Inner {
     }
 
     fn close_output(&self, key: u32) {
-        if lock(&self.outputs).remove(&key).is_some() {
+        let gone = lock(&self.outputs).remove(&key);
+        if let Some(o) = gone {
             let mixer = lock(&self.mixer).clone();
             if let Some(m) = mixer {
                 m.remove(key);
             }
+            // Ya fuera del mezclador, que no las lee mas.
+            if let Some(sections) = o.sections {
+                lock(&self.spare).entry(o.host).or_default().push(sections);
+            }
+        }
+    }
+
+    /// Las secciones de una salida nueva de `host` con un anillo de `frames` tramas.
+    fn output_sections(&self, host: u32, frames: usize) -> Option<Sections> {
+        let spare = lock(&self.spare).get_mut(&host).and_then(|v| v.iter().position(|s| s.frames == frames).map(|i| v.swap_remove(i)));
+        match spare {
+            Some(s) => {
+                s.clear();
+                Some(s)
+            }
+            None => Sections::new(frames),
         }
     }
 
@@ -1246,6 +1334,7 @@ impl MediaHub {
                 launching: Mutex::default(),
                 players: Mutex::default(),
                 outputs: Mutex::default(),
+                spare: Mutex::default(),
                 next: AtomicU32::new(1),
                 listener,
                 audible: Mutex::default(),
@@ -1760,19 +1849,21 @@ impl MediaHub {
             return;
         }
         let key = inner.new_key();
-        lock(&inner.outputs).insert(key, Output { page, id, host });
-        let frames = output_frames(sample_rate);
+        lock(&inner.outputs).insert(key, Output { page, id, host, sections: None });
         let shared = (|| {
-            let control = SharedMemory::create(sillar_media::shared::CONTROL_LEN).ok()?;
-            let ring = SharedMemory::create(sillar_media::shared::ring_len(frames)).ok()?;
-            let c = control.share_with(renderer.peer(), SharedAccess::ReadOnly).ok()?;
-            let r = ring.share_with(renderer.peer(), SharedAccess::ReadWrite).ok()?;
-            Some((control, ring, c, r))
+            let s = inner.output_sections(host, output_frames(sample_rate))?;
+            let c = s.control.0.share_with(renderer.peer(), SharedAccess::ReadOnly).ok()?;
+            let r = s.ring.0.share_with(renderer.peer(), SharedAccess::ReadWrite).ok()?;
+            Some((s, c, r))
         })();
         let mixer = inner.mixer();
-        let Some((control, ring, c, r)) = shared else { return inner.close_output(key) };
+        let Some((s, c, r)) = shared else { return inner.close_output(key) };
+        let (control, ring) = (s.control.clone(), s.ring.clone());
+        if let Some(o) = lock(&inner.outputs).get_mut(&key) {
+            o.sections = Some(s);
+        }
         let len = ring.len() as u64;
-        if !mixer.add(key, Arc::new(media::Shm(control)), media::Shm(ring)) {
+        if !mixer.add(key, control, ring) {
             return inner.close_output(key);
         }
         mixer.set_stream(key, sample_rate);
@@ -1992,6 +2083,7 @@ impl MediaHub {
         self.close_where(|p| p.host == host);
         self.inner.cancel_launches(|k| k.0 == host);
         self.close_outputs_where(|o| o.host == host);
+        lock(&self.inner.spare).remove(&host);
         let gone: Vec<Arc<Process>> = {
             let mut g = lock(&self.inner.processes);
             let keys: Vec<_> = g.keys().filter(|k| k.0 == host).copied().collect();
@@ -2347,10 +2439,56 @@ mod tests {
         let hub = MediaHub::new(MediaConfig::default(), Arc::new(|_| {}));
         let inner = &hub.inner;
         for k in [u32::MAX, 1] {
-            lock(&inner.outputs).insert(k, Output { page: 1, id: 1, host: 1 });
+            lock(&inner.outputs).insert(k, Output { page: 1, id: 1, host: 1, sections: None });
         }
         inner.next.store(u32::MAX, Ordering::Relaxed);
         assert_eq!(inner.new_key(), 2);
         assert_eq!(inner.new_key(), 3);
+    }
+
+    /// Las memorias de fotogramas que ya nadie lee vuelven a darse, sin nada publicado, y el total de
+    /// un proceso tiene tope.
+    #[test]
+    fn frame_memory_is_reused_and_capped() {
+        let layout = |w, h| FrameLayout::new(w, h).unwrap();
+        let mut pool = FramePool::default();
+        for _ in 0..100 {
+            drop(pool.take(layout(1920, 1080), MAX_FRAME_MEMORY).unwrap());
+            let other = pool.take(layout(1920, 1072), MAX_FRAME_MEMORY).unwrap();
+            other.store_u32(8, 1);
+        }
+        assert_eq!(pool.0.len(), 1);
+        assert_eq!(pool.take(layout(1920, 1080), MAX_FRAME_MEMORY).unwrap().load_u32(8), 0);
+        let mut held = Vec::new();
+        let refused = loop {
+            match pool.take(layout(1920, 1080), 40 << 20) {
+                Ok(m) => held.push(m),
+                Err(e) => break e,
+            }
+            assert!(held.len() < 16);
+        };
+        assert_eq!(refused, NoFrames::TooMuch);
+    }
+
+    /// Abrir y cerrar salidas no acumula secciones: las de una cerrada sirven a la siguiente del
+    /// mismo renderer, en blanco.
+    #[test]
+    fn a_closed_output_lends_its_sections_to_the_next_one() {
+        let hub = MediaHub::new(MediaConfig::default(), Arc::new(|_| {}));
+        let inner = &hub.inner;
+        let frames = output_frames(48_000);
+        let open = |key: u32, host: u32| {
+            let sections = inner.output_sections(host, frames);
+            let at = sections.as_ref().map(|s| Arc::as_ptr(&s.ring));
+            lock(&inner.outputs).insert(key, Output { page: 1, id: 1, host, sections });
+            at.expect("secciones")
+        };
+        let first = open(1, 7);
+        lock(&inner.outputs).get(&1).and_then(|o| o.sections.as_ref()).unwrap().ring.store_u32(0, 5);
+        inner.close_output(1);
+        assert_ne!(open(2, 8), first, "otro renderer no las recibe");
+        assert_eq!(open(3, 7), first);
+        assert_eq!(lock(&inner.outputs)[&3].sections.as_ref().unwrap().ring.load_u32(0), 0);
+        assert!(lock(&inner.spare).values().all(Vec::is_empty));
     }
 }

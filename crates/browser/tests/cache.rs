@@ -101,6 +101,7 @@ fn renderer_main() -> ! {
             // Pide de otro origen sin CORS y, con el numero que recibe, intenta leer el cuerpo.
             let port = std::env::var("SILLAR_HOSTIL_CACHE_PORT").unwrap_or_default();
             send(&ToBrowser::Fetch {
+                opaque_origin: false,
                 page,
                 doc,
                 request: 1,

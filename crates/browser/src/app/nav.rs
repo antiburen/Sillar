@@ -204,16 +204,7 @@ fn write_download(fetch: Fetch, inbox: &Inbox<AppMsg>, id: u64, path: &std::path
     let mut received = offset;
     let mut keep = false;
     let result = (|| -> Result<PathBuf, String> {
-        let mut f = if offset > 0 {
-            let f = std::fs::OpenOptions::new().write(true).open(&part).map_err(|e| e.to_string())?;
-            // Lo que hubiera de mas tras el punto de reanudacion se descarta.
-            f.set_len(offset).map_err(|e| e.to_string())?;
-            let mut f = f;
-            std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
-            f
-        } else {
-            std::fs::File::create(&part).map_err(|e| e.to_string())?
-        };
+        let mut f = sillar_sys::links::open_partial(&part, offset).map_err(|e| e.to_string())?;
         let mut total = None;
         let mut last = Instant::now();
         for ev in fetch {

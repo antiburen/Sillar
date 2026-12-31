@@ -988,3 +988,35 @@ fn import_scripts_of_another_origin_without_cors_tells_nothing() {
     js(&mut w, "window.log = []; new Worker('w.js').onmessage = e => log.push(e.data);");
     assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "NetworkError:false|Script error.,,0");
 }
+
+/// El origen de un worker `data:` es opaco aunque lo cree un documento con el origen fijado (un
+/// marco): sin almacenamiento, y lo que pide lo dice.
+#[test]
+fn un_worker_data_tiene_origen_opaco() {
+    let opts = WindowOptions { url: "https://example.test/dir/page.html".into(), origin: Some("https://example.test".into()), ..Default::default() };
+    let (mut w, sh) = window_with("<!DOCTYPE html><body></body>", opts);
+    let net = Net::new();
+    let mut served = 0;
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const src = `
+            let idb = 'abierta';
+            try { indexedDB.open('x'); } catch (e) { idb = e.name; }
+            fetch('https://example.test/data').catch(() => {});
+            new WebSocket('wss://example.test/s');
+            postMessage(self.origin + ':' + idb);`;
+        const a = new Worker('data:text/javascript,' + encodeURIComponent(src));
+        a.onmessage = e => log.push(e.data);
+        "#,
+    );
+    assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 1), "null:SecurityError");
+    pump(&mut w, &sh, &net, &mut served, |_| !sh.fetches.borrow().is_empty() && !sh.ws.borrow().is_empty());
+    let asked: Vec<bool> = sh.fetches.borrow().iter().map(|f| f.1.opaque_origin).collect();
+    assert_eq!((asked, sh.ws_opaque.borrow().clone()), (vec![true], vec![true]));
+    // Uno de un `blob:` de la pagina pide en nombre de ella.
+    js(&mut w, "const c = new Worker(URL.createObjectURL(new Blob([\"fetch('https://example.test/pagina').catch(() => {})\"])));");
+    pump(&mut w, &sh, &net, &mut served, |_| sh.fetches.borrow().len() >= 2);
+    assert!(!sh.fetches.borrow()[1].1.opaque_origin);
+}

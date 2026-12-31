@@ -56,7 +56,7 @@ pub struct ScriptState {
     /// Peticion -> (bytes recibidos, charset de la respuesta, estado HTTP).
     /// Descargas de scripts clasicos: cuerpo, `charset`, estado y el nonce del elemento (para
     /// comprobar la URL final tras una redireccion).
-    pub fetches: HashMap<RequestId, (Vec<u8>, Option<String>, u16, String)>,
+    pub fetches: HashMap<RequestId, (Vec<u8>, Option<String>, u16, String, String)>,
     pub modules: crate::modules::State,
     /// Elementos `<script type=module>` preparados.
     pub module_nodes: Vec<NodeId>,

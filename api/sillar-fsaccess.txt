@@ -39,10 +39,11 @@ places: Refusal::Repository
 places: Refusal::System
 places: Refusal::WholeFolder
 places: enum Refusal
+places: fn inside(path: &Path, root: &Path) -> bool
 places: struct Places
 use local::{Folder, Kind, lives_where_named, storage_key}
 use names::{valid_name, writable_name}
-use places::{Places, Refusal}
+use places::{Places, Refusal, inside}
 use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}
 walk: Entry.directory: bool
 walk: Entry.modified: u64

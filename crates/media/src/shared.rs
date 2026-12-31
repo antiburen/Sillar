@@ -407,6 +407,13 @@ impl FrameLayout {
     fn slot(&self, i: usize) -> usize {
         F_HEADER + self.slot_len() * i
     }
+    /// Deja una memoria ya usada sin ningun fotograma publicado, como recien creada.
+    pub fn unpublish(&self, mem: &impl SharedBytes) {
+        mem.write(0, &[0; F_HEADER]);
+        for i in 0..FRAME_SLOTS {
+            mem.write(self.slot(i), &[0; SLOT_HEADER]);
+        }
+    }
     fn luma(&self, slot: usize, row: usize) -> usize {
         self.slot(slot) + SLOT_HEADER + row * self.stride()
     }

@@ -502,7 +502,7 @@ impl Fetcher {
                 }
             }
         }
-        if url.scheme() == "http" && policy::is_mixed_content(self.req.initiator.as_ref(), self.req.destination, &url) {
+        if url.scheme() == "http" && self.mixed_content(&url) {
             return Err(NetError::Blocked(BlockReason::MixedContent));
         }
         Ok((url, https_first))
@@ -527,7 +527,7 @@ impl Fetcher {
         }
         let key = PoolKey { https: url.scheme() == "https", host, port, partition: self.partition(&url), credentials: self.include_credentials(&url) };
         let Some(permit) = self.inner.pool.reserve(&key) else { return Ok(()) };
-        let stream = self.open_stream(&url)?;
+        let stream = self.open_stream(&url, key.credentials)?;
         if self.abort.as_ref().is_some_and(|a| !a.release()) {
             return Err(NetError::Cancelled);
         }
@@ -563,7 +563,7 @@ impl Fetcher {
                 if !self.req.allow_http_fallback {
                     return Err(NetError::HttpsUpgradeFailed(Box::new(e)));
                 }
-                if policy::is_mixed_content(self.req.initiator.as_ref(), self.req.destination, original) {
+                if self.mixed_content(original) {
                     return Err(NetError::Blocked(BlockReason::MixedContent));
                 }
                 self.security.https_first_upgraded = false;
@@ -574,6 +574,16 @@ impl Fetcher {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// Contenido mixto: lo decide el origen de quien pide y, si es opaco (marco aislado, worker
+    /// `data:`), el de la pagina de arriba.
+    fn mixed_content(&self, url: &Url) -> bool {
+        let from = match &self.req.initiator {
+            Some(o) if o.is_opaque() => self.req.top_level_origin.as_ref(),
+            o => o.as_ref(),
+        };
+        policy::is_mixed_content(from, self.req.destination, url)
     }
 
     /// Plazo `d` recortado al limite del intento de subida a HTTPS, si lo hay.
@@ -628,6 +638,19 @@ impl Fetcher {
 
     fn partition(&self, url: &Url) -> String {
         self.top_site(url).serialize()
+    }
+
+    /// Particion de la cache HTTP: el sitio de nivel superior y, si quien pide es de otro sitio,
+    /// tambien el suyo, como la clave de Chrome (un marco de otro sitio no lee ni sustituye lo de
+    /// quien lo contiene). Una navegacion de nivel superior es la de su propio sitio.
+    fn cache_partition(&self, url: &Url) -> String {
+        let top = self.top_site(url);
+        match &self.req.initiator {
+            Some(o) if self.req.destination != Destination::Document && Site::from_origin(o) != top => {
+                format!("{}^{}", top.serialize(), Site::from_origin(o).serialize())
+            }
+            _ => top.serialize(),
+        }
     }
 
     /// Envia credenciales (cookies) segun el modo (Fetch 4.5, paso 8) y si COEP las permite.
@@ -856,7 +879,7 @@ impl Fetcher {
     fn fetch_url(&mut self, url: &Url) -> Result<Resp, NetError> {
         self.preflight(url)?;
         let headers = self.build_headers(url);
-        let partition = self.partition(url);
+        let partition = self.cache_partition(url);
         let key = cache::cache_key(&partition, url.without_fragment().as_str(), self.include_credentials(url));
         let mut mode = self.req.cache;
         // Con estas cabeceras la respuesta no es la normal: ni se toma de la cache ni se guarda.
@@ -874,8 +897,8 @@ impl Fetcher {
             mode = CacheMode::NoStore;
         }
         let cacheable = self.method == Method::Get;
-        // La particion no distingue a un marco de otro sitio: lo obtenido con la contrasena ni se
-        // lee ni se sustituye desde una peticion que no la llevaria.
+        // Lo obtenido con la contrasena ni se lee ni se sustituye desde una peticion que no la
+        // llevaria.
         let with_password = self.sends_auth(url);
         let mut signed_entry = false;
         let mut revalidate: Option<Arc<CachedResponse>> = None;
@@ -1069,7 +1092,7 @@ impl Fetcher {
                 }
                 Acquired::H1(lease) => self.send_h1(lease, url, method, headers, body),
                 Acquired::Connect(permit) => {
-                    let stream = self.open_stream(url)?;
+                    let stream = self.open_stream(url, credentials)?;
                     let is_h2 = stream.tls_info().is_some_and(|t| t.alpn.as_deref() == Some(b"h2"))
                         || crate::connect::h2_prior_knowledge(stream.tcp().peer_addr().ok());
                     if is_h2 {
@@ -1093,7 +1116,7 @@ impl Fetcher {
     }
 
     /// Resuelve, conecta (Happy Eyeballs), atraviesa el proxy y negocia TLS.
-    fn open_stream(&self, url: &Url) -> Result<Stream, NetError> {
+    fn open_stream(&self, url: &Url, credentials: bool) -> Result<Stream, NetError> {
         let cfg = &self.inner.config;
         let host = url.host_str().ok_or(NetError::InvalidUrl)?;
         let bare = host.trim_start_matches('[').trim_end_matches(']').to_string();
@@ -1106,7 +1129,8 @@ impl Fetcher {
         }
         self.ctx.check()?;
         self.rec.tls_start();
-        let tls = crate::tls::handshake(tcp, &bare, ALPN, cfg.own_tls13, cfg.tls_apart, || {
+        let sessions = if cfg.tls_apart { None } else { self.inner.tls_contexts.of(self.partition(url), credentials) };
+        let tls = crate::tls::handshake(tcp, &bare, ALPN, cfg.own_tls13, sessions, || {
             self.ctx.check()?;
             self.open_tcp(url, &bare)
         })?;

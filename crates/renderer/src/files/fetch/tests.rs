@@ -115,7 +115,7 @@ fn a_failed_request_and_a_cut_channel_end_the_wait() {
     let (sent, t) = start(&waits, ask(1, 1, 1, LONG));
     sent.recv().expect("salio");
     let request = WAITED | 1;
-    assert!(waits.deliver(ToRenderer::NetBlocked { page: 1, request, blocked: "http://otro".into() }).is_none());
+    assert!(waits.deliver(ToRenderer::NetBlocked { page: 1, request, blocked: "http://otro".into(), requested: "http://pedida/".into() }).is_none());
     assert!(waits.deliver(ToRenderer::NetEnd { page: 1, request, error: Some(NetErrorCode::Blocked), body: None }).is_none());
     let got = t.join().unwrap();
     assert!(!got.ok);

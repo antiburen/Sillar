@@ -146,6 +146,16 @@ fn shared_credentials() -> Result<Arc<Credentials>, TlsError> {
     Ok(c)
 }
 
+/// Ver [`super::TlsSessions`]: unas credenciales propias.
+#[derive(Clone)]
+pub(super) struct Sessions(Arc<Credentials>);
+
+impl Sessions {
+    pub(super) fn new() -> Result<Sessions, TlsError> {
+        Ok(Sessions(Arc::new(acquire_credentials()?)))
+    }
+}
+
 struct Context(SecHandle);
 
 impl Drop for Context {
@@ -615,6 +625,11 @@ impl<S: Read + Write> TlsStream<S> {
     /// corchetes), ofreciendo `alpn`. La validacion del certificado es obligatoria.
     pub fn connect(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
         Self::connect_with(stream, server_name, alpn, shared_credentials()?)
+    }
+
+    /// Como [`TlsStream::connect`], con las credenciales de `sessions`.
+    pub(super) fn connect_in(stream: S, server_name: &str, alpn: &[&[u8]], sessions: &Sessions) -> Result<TlsStream<S>, TlsError> {
+        Self::connect_with(stream, server_name, alpn, sessions.0.clone())
     }
 
     /// Como [`TlsStream::connect`], con credenciales solo para esta conexion.

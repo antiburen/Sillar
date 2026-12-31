@@ -410,6 +410,7 @@ fn hostile_main() -> ! {
     };
     let post = |request: u32, body: &[u8], files: Vec<FileSpan>| {
         send(&ToBrowser::Fetch {
+            opaque_origin: false,
             page,
             doc,
             request,

@@ -3,7 +3,7 @@ cookiestore: fn cookie_store_scope(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
 cookiestore: fn cookies_changed(cx: &Cx, rt: &mut Runtime) -> bool
 fetch: fn fetch_boxed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 fetch: fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
-fetch: fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str) -> Res<()>
+fetch: fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str, requested: &str) -> Res<()>
 fetch: fn on_data(cx: &Cx, rt: &mut Runtime, id: RequestId, bytes: &[u8]) -> Res<()>
 fetch: fn on_finished(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<()>
 fetch: fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead) -> Res<()>

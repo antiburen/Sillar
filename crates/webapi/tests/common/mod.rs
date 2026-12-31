@@ -66,6 +66,8 @@ pub struct Shared {
     pub titles: RefCell<Vec<String>>,
     /// WebSocket: lo que pidieron las paginas, como texto (`open:url|p1,p2`, `send:id:texto`...).
     pub ws: RefCell<Vec<String>>,
+    /// Lo que cada apertura de [`Shared::ws`] dice de su origen.
+    pub ws_opaque: RefCell<Vec<bool>>,
     /// Web Audio: con `audio_sink`, salida nula que solo cuenta; lo que se pidio (`open:48000:2`,
     /// `pause:1:true`, `close:1`) y las muestras recibidas.
     pub audio_sink: Cell<bool>,
@@ -392,6 +394,7 @@ impl Host for TestHost {
     fn ws_open(&mut self, request: WsOpen) -> Option<WsId> {
         let id = self.0.next_id.get() + 1;
         self.0.next_id.set(id);
+        self.0.ws_opaque.borrow_mut().push(request.opaque_origin);
         self.0.ws.borrow_mut().push(format!("open:{id}:{}|{}", request.url, request.protocols.join(",")));
         Some(id)
     }

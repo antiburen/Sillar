@@ -1158,6 +1158,44 @@ fn embedder_policy_corp_credentials_and_workers() {
     assert!(c.fetch(import).collect().is_ok());
 }
 
+/// La cache HTTP separa lo de cada sitio que pide: un marco de otro sitio dentro de la misma pestana
+/// no lee ni sustituye lo guardado por el sitio que lo contiene.
+#[test]
+fn cache_is_split_by_the_site_that_asks() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let h2 = hits.clone();
+    let srv = serve(move |s, req, _| {
+        if req.line().contains("/clear") {
+            return respond(s, "200 OK", &[("Clear-Site-Data", "\"cache\""), ("Cache-Control", "no-store")], b"");
+        }
+        let n = h2.fetch_add(1, Ordering::SeqCst);
+        respond(s, "200 OK", &[("Cache-Control", "max-age=600")], format!("{n}").as_bytes())
+    });
+    let c = http_client();
+    let own = srv.url("/");
+    let other = Url::parse("http://other.example/").unwrap();
+    let ask = |from: &Url, mode: CacheMode| {
+        let mut r = Request::subresource(srv.url("/x.js"), from, Destination::Script, Site::from_url(&own));
+        r.credentials = CredentialsMode::Include;
+        r.allow_local_network = true;
+        r.cache = mode;
+        let (h, b, _) = c.fetch(r).collect().unwrap();
+        (String::from_utf8(b).unwrap(), h.from_cache)
+    };
+    assert_eq!(ask(&own, CacheMode::Default), ("0".to_string(), false));
+    assert_eq!(ask(&other, CacheMode::Default), ("1".to_string(), false));
+    assert_eq!(ask(&other, CacheMode::Default), ("1".to_string(), true));
+    assert_eq!(ask(&other, CacheMode::Reload), ("2".to_string(), false));
+    assert_eq!(ask(&own, CacheMode::Default), ("0".to_string(), true));
+    // Borrar lo del origen se lleva lo de todos los que lo pidieron en esa pestana.
+    c.cache().clear_matching(&ClearFilter::site("127.0.0.1"));
+    assert_eq!(ask(&own, CacheMode::Default), ("3".to_string(), false));
+    assert_eq!(ask(&other, CacheMode::Default), ("4".to_string(), false));
+    c.fetch(Request::get(srv.url("/clear"))).collect().unwrap();
+    assert_eq!(ask(&own, CacheMode::Default), ("5".to_string(), false));
+    assert_eq!(ask(&other, CacheMode::Default), ("6".to_string(), false));
+}
+
 /// La cache HTTP separa lo pedido con credenciales de lo pedido sin ellas: una respuesta
 /// personalizada con cookies no llega despues a un documento `credentialless`.
 #[test]

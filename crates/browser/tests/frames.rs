@@ -3297,6 +3297,7 @@ fn hostile_main() -> ! {
                 send(&ToBrowser::PermissionRequest { page, doc, request: 2, kind: sillar_protocol::PermissionKind::StorageAccess });
                 send(&ToBrowser::GetCookies { page, doc, request: 3 });
                 send(&ToBrowser::Fetch {
+                    opaque_origin: false,
                     page,
                     doc,
                     request: 4,
@@ -6020,6 +6021,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
         }
     };
     let fetch = |page, doc, path: &str, mode, credentials| ToBrowser::Fetch {
+        opaque_origin: false,
         page,
         doc,
         request: 4,
@@ -6158,7 +6160,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                     "conecta" => _ = send(&fetch(t, d, "/prohibida", RequestMode::NoCors, sillar_protocol::Credentials::Include)),
                     "ws" => {
                         let url = format!("{}/ws", site.replace("http:", "ws:"));
-                        send(&ToBrowser::WsOpen { page: t, doc: d, socket: 1, worker: 0, url, protocols: Vec::new() });
+                        send(&ToBrowser::WsOpen { opaque_origin: false, page: t, doc: d, socket: 1, worker: 0, url, protocols: Vec::new() });
                     }
                     "post" => {
                         send(&ToBrowser::Navigate {

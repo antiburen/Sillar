@@ -469,6 +469,19 @@ pub fn blocked_origin(blocked: &str) -> Option<Url> {
     Url::parse(&u.origin().serialize()).ok()
 }
 
+/// La URL como va en un aviso (`blockedURI`): sin usuario, contrasena ni fragmento, y de otros
+/// esquemas solo el esquema. De una redireccion negada se avisa con la URL pedida: el destino no
+/// se le dice a la pagina.
+pub fn report_url(requested: &str) -> String {
+    let Ok(mut u) = Url::parse(requested) else { return String::new() };
+    if !matches!(u.scheme(), "http" | "https" | "ws" | "wss") {
+        return u.scheme().to_string();
+    }
+    u.strip_credentials();
+    u.set_fragment(None);
+    u.as_str().to_string()
+}
+
 /// Las listas que da `pick` de cada politica que bloquea (las de solo aviso no se mandan: el
 /// integrador no debe bloquear con ellas), enteras. Con mas politicas de las que caben en el
 /// mensaje, una lista vacia, que lo niega todo (recortar politicas quitaria restricciones).

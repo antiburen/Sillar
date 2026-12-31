@@ -651,7 +651,7 @@ fn csp_lists_travel_with_images_for_redirects() {
     let id = t.host.requests.iter().find(|r| r.1.url == "https://ok.test/a.png").expect("pedida").0;
     assert_eq!(t.host.csp_src.get(&id), Some(&vec![vec!["https://ok.test".to_string()]]));
     assert_ne!(&t.rect("i")[2..], [10.0, 10.0], "la imagen no llega");
-    assert!(t.errors().iter().any(|e| e.contains("Refused to load 'https://evil.test/'") && e.contains("img-src")), "{:?}", t.errors());
+    assert!(t.errors().iter().any(|e| e.contains("Refused to load 'https://ok.test/a.png'") && e.contains("img-src")), "{:?}", t.errors());
 }
 
 /// `data:` es un esquema mas: solo pasa si la lista lo nombra. Con scripts, `new Image()` y el

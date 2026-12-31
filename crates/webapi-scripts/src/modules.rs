@@ -235,7 +235,7 @@ fn fetch_entry(
             (false, _) => crate::csp::check(cx, "script-src-elem", url.as_str(), |p| p.allows_url(url, &doc_url, &options.nonce, options.parser_inserted)),
             // El principal del worker ya lo decidio quien lo creo.
             (true, 0) => crate::csp::check(cx, "worker-src", url.as_str(), |p| p.allows_worker(url, &doc_url)),
-            (true, _) => crate::csp::check_worker_import(cx, url, false),
+            (true, _) => crate::csp::check_worker_import(cx, url, None),
         };
         if !allowed {
             return refuse(format!("Refused to load the script '{}' because it violates the Content Security Policy.", url.as_str()));
@@ -252,6 +252,7 @@ fn fetch_entry(
         }
     };
     let req = FetchRequest {
+        opaque_origin: false,
         url: url.as_str().to_string(),
         method: "GET".into(),
         headers: Vec::new(),
@@ -760,16 +761,18 @@ pub fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     let who = {
         let p = cx.page.borrow();
         let st = &p.scripts.modules;
-        st.transfers.get(&id).and_then(|t| st.entries.get(t.entry)).map(|e| (e.json, e.options.worker.then_some(e.depth), e.options.nonce.clone()))
+        st.transfers
+            .get(&id)
+            .and_then(|t| st.entries.get(t.entry).map(|e| (e.json, e.options.worker.then_some(e.depth), e.options.nonce.clone(), t.url.clone())))
     };
-    let Some((json, worker, nonce)) = who else { return false };
+    let Some((json, worker, nonce, requested)) = who else { return false };
     let blocked = head.redirected
         && !head.url.is_empty()
         && Url::parse(&head.url).is_ok_and(|u| match (json, worker) {
-            (true, _) => !crate::csp::check_connect(cx, &u),
-            (false, Some(0)) => !crate::csp::check_worker_redirect(cx, &u),
-            (false, Some(_)) => !crate::csp::check_worker_import(cx, &u, true),
-            (false, None) => !crate::csp::check_script_redirect(cx, &head.url, &nonce),
+            (true, _) => !crate::csp::check_redirect(cx, &u, &requested),
+            (false, Some(0)) => !crate::csp::check_worker_redirect(cx, &u, &requested),
+            (false, Some(_)) => !crate::csp::check_worker_import(cx, &u, Some(&requested)),
+            (false, None) => !crate::csp::check_script_redirect(cx, &head.url, &requested, &nonce),
         });
     let mut p = cx.page.borrow_mut();
     let Some(t) = p.scripts.modules.transfers.get_mut(&id) else { return false };

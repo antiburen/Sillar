@@ -95,6 +95,7 @@ FetchRequest.integrity: String
 FetchRequest.keepalive: bool
 FetchRequest.method: String
 FetchRequest.mode: RequestMode
+FetchRequest.opaque_origin: bool
 FetchRequest.paced: bool
 FetchRequest.priority: Priority
 FetchRequest.progress: bool
@@ -207,7 +208,7 @@ Host: fn wheel_zoom(&mut self, zoom_in: bool)
 Host: fn window_op(&mut self, op: WindowOp, referrer_policy: Option<ReferrerPolicy>)
 Host: fn ws_abort(&mut self, socket: u32)
 Host: fn ws_close(&mut self, socket: u32, code: Option<u16>, reason: &str)
-Host: fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: &[String])
+Host: fn ws_open(&mut self, socket: u32, (worker, opaque_origin): (u32, bool), url: &str, protocols: &[String])
 Host: fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>)
 InputEvent::Focus(bool)
 InputEvent::ImeCommit(String)

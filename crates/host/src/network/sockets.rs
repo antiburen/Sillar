@@ -7,7 +7,7 @@ use super::broker::{self, DocContext};
 use sillar_net::{Client, WebSocket, WsController, WsEvent, WsRequest, WsSendError};
 use sillar_protocol::{self as p, DocumentId, PageId, ToRenderer, limits};
 use sillar_sys::ipc::AsyncChannel;
-use sillar_url::Url;
+use sillar_url::{Origin, Url};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -153,6 +153,7 @@ impl Sockets {
         socket: u32,
         url: &str,
         protocols: Vec<String>,
+        opaque_origin: bool,
     ) -> Verdict {
         let key = (page, socket);
         let mut st = lock(&self.state);
@@ -165,6 +166,14 @@ impl Sockets {
             refuse(&chan, page, doc, socket);
             return Verdict::Ok;
         };
+        // Contenido mixto: su origen opaco no dice si la pagina va cifrada; lo dice la del documento.
+        let secure_page = ctx.origin.is_potentially_trustworthy() || ctx.top_origin.is_potentially_trustworthy();
+        let plain = parsed.scheme() == "ws" && !Url::parse(&parsed.as_str().replacen("ws", "http", 1)).is_ok_and(|u| u.origin().is_potentially_trustworthy());
+        if opaque_origin && secure_page && plain {
+            drop(st);
+            refuse(&chan, page, doc, socket);
+            return Verdict::Ok;
+        }
         let slot = Slot { incognito, origin: parsed.origin().serialize(), top: ctx.top_site.serialize() };
         let on_page = st.socks.keys().filter(|k| k.0 == page).count();
         if !st.counts.admits(&slot, on_page) {
@@ -174,12 +183,13 @@ impl Sockets {
         }
         let mut req = WsRequest::new(parsed);
         req.protocols = protocols;
-        req.initiator = Some(ctx.origin.clone());
+        // Un worker de origen opaco (`data:`) no abre en nombre de su documento.
+        req.initiator = Some(if opaque_origin { Origin::new_opaque() } else { ctx.origin.clone() });
         req.top_level_site = Some(ctx.top_site.clone());
         req.initiator_address_space = ctx.address_space;
         req.max_message = limits::MAX_WS_MESSAGE;
         // Un documento sin identidad (aislado, `data:`) no tiene cookies.
-        req.credentials = !ctx.origin.is_opaque();
+        req.credentials = !opaque_origin && !ctx.origin.is_opaque();
         let ws = client.websocket(req);
         st.counts.add(&slot);
         st.socks.insert(key, Entry { ctl: ws.controller(), doc, slot, tokens: SEND_BURST, last: Instant::now() });

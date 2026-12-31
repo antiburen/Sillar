@@ -156,7 +156,11 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         data_blocked: page.data_blocked,
         time_zone: top.wk.time_zone.borrow().clone(),
         zone: top.wk.zone.borrow().clone(),
-        origin: page.frame.origin.as_ref().map(|o| o.serialize()),
+        // HTML, "run a worker": el de un worker `data:` es opaco, sea cual sea el de quien lo crea.
+        origin: match url.scheme() {
+            "data" => Some("null".to_string()),
+            _ => page.frame.origin.as_ref().map(|o| o.serialize()),
+        },
         csp: page.scripts.policies.clone(),
         source,
         service: None,
@@ -390,9 +394,9 @@ pub fn pump(cx: &Cx) -> bool {
                 }
             }
             Up::Console(level, msg, src, line) => cx.host().console(level, &msg, &src, line),
-            Up::RefusedImport(url, redirected) => {
+            Up::RefusedImport(url, from) => {
                 if let Ok(u) = sillar_url::Url::parse(&url) {
-                    crate::csp::report_worker_import(cx, &u, redirected);
+                    crate::csp::report_worker_import(cx, &u, from.as_deref());
                 }
             }
             Up::Idb(data) => {
@@ -735,8 +739,8 @@ impl Host for WorkerHost {
     fn console(&mut self, level: ConsoleLevel, message: &str, source: &str, line: u32) {
         self.child.send(Up::Console(level, message.to_string(), source.to_string(), line));
     }
-    fn refused_import(&mut self, url: &str, redirected: bool) {
-        self.child.send(Up::RefusedImport(url.to_string(), redirected));
+    fn refused_import(&mut self, url: &str, from: Option<&str>) {
+        self.child.send(Up::RefusedImport(url.to_string(), from.map(str::to_string)));
     }
     fn fetch(&mut self, mut request: FetchRequest) -> Option<RequestId> {
         if self.child.closing() {
@@ -873,6 +877,7 @@ pub fn fetch_sync(
 ) -> Result<String, Option<String>> {
     let id = child.next_id();
     let mut req = NetRequest {
+        opaque_origin: false,
         url: url.to_string(),
         method: "GET".into(),
         headers: Vec::new(),

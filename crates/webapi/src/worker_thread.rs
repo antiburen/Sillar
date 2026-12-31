@@ -22,6 +22,7 @@ pub(crate) fn thread_main(init: Init) {
     let _guard = ExitGuard { id: init.id, budget: init.budget.clone(), pending: init.pending.clone(), up: init.up.clone(), services: init.services.clone() };
     let child = Rc::new(Child {
         id: init.id,
+        opaque_origin: init.origin.as_deref() == Some("null"),
         up: init.up,
         down: init.down,
         shared: init.shared,
@@ -399,6 +400,7 @@ mod tests {
         let (_, down) = sillar_sys::wait::channel();
         let child = Rc::new(Child {
             id: 1,
+            opaque_origin: false,
             up,
             down,
             shared: Arc::new(Shared::starting()),

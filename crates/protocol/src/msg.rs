@@ -66,8 +66,9 @@ wire_enum! {
         /// `body`: fin y tamanos (Resource Timing) si termino bien.
         NetEnd = 11 { page: PageId, request: RequestId, error: Option<NetErrorCode>, body: Option<BodyTiming> },
         /// La peticion `request` no siguio una redireccion porque la CSP (`connect-src`) no deja
-        /// conectar con su destino. `blocked`: solo el origen de ese destino. Le sigue su `NetEnd`.
-        NetBlocked = 35 { page: PageId, request: RequestId, blocked: String },
+        /// conectar con su destino. `blocked`: solo el origen de ese destino, para saber que politica
+        /// lo niega; `requested`: la URL pedida, la que se le dice a la pagina. Le sigue su `NetEnd`.
+        NetBlocked = 35 { page: PageId, request: RequestId, blocked: String, requested: String },
         /// `doc` es el documento que el usuario veia: si el renderer ya tiene otro, lo que haria algo en
         /// el se descarta ([`InputEvent::acts_on_document`]).
         Input = 12 { page: PageId, doc: DocumentId, event: InputEvent },
@@ -482,6 +483,9 @@ wire_enum! {
             /// `XMLHttpRequest` sincrono de la ventana: el hilo de la pagina espera la respuesta. No
             /// pasa por el service worker (como en Chrome) y el navegador la contesta siempre.
             window_sync: bool,
+            /// La pide un worker de origen opaco (`data:`): el navegador no la hace en nombre del
+            /// documento. Solo restringe.
+            opaque_origin: bool,
         },
         CancelFetch = 19 { page: PageId, request: RequestId },
         /// Bytes del cuerpo de una peticion `paced` que la pagina ya consumio; `u32::MAX`: lo espera
@@ -689,7 +693,11 @@ wire_enum! {
         SharedWorkerClosed = 701 { page: PageId, doc: DocumentId, failed: bool },
         /// Abre el WebSocket `socket` (numero que elige el renderer, unico en la pagina). La
         /// conexion la hace el navegador, que comprueba origen, contenido mixto y red local.
-        WsOpen = 100 { page: PageId, doc: DocumentId, socket: u32, worker: u32, url: String, protocols: Vec<String> },
+        /// `opaque_origin`: como en `Fetch`.
+        WsOpen = 100 {
+            page: PageId, doc: DocumentId, socket: u32, worker: u32, url: String, protocols: Vec<String>,
+            opaque_origin: bool,
+        },
         WsSend = 101 { page: PageId, doc: DocumentId, socket: u32, binary: bool, data: Bytes },
         /// Empieza el cierre ordenado. `code`: `None`, 1000 o 3000..=4999.
         WsClose = 102 { page: PageId, doc: DocumentId, socket: u32, code: Option<u16>, reason: String },
@@ -984,7 +992,10 @@ impl ToRenderer {
                 check_zoom(*zoom)
             }
             Surface { width, height, .. } => check(SurfaceLayout::new(*width, *height).is_some(), "superficie"),
-            NetBlocked { blocked, .. } => max_len(blocked, limits::MAX_ORIGIN, "origen negado"),
+            NetBlocked { blocked, requested, .. } => {
+                max_len(blocked, limits::MAX_ORIGIN, "origen negado")?;
+                max_len(requested, limits::MAX_URL, "URL pedida")
+            }
             SurfaceAck { buffer, .. } => check(*buffer < SurfaceLayout::BUFFERS, "buffer"),
             FileChosen { files: Some(files), .. } => {
                 check(files.len() <= limits::MAX_CHOSEN_BATCH, "archivos")?;

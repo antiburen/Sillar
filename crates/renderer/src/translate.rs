@@ -40,6 +40,7 @@ pub(crate) fn fetch_request(r: e::FetchRequest) -> FetchRequest {
     req.headers = r.headers;
     req.body = r.body;
     req.files = spans(&r.files);
+    req.opaque_origin = r.opaque_origin;
     req.cache = match r.cache {
         e::CacheMode::Default => p::CacheMode::Default,
         e::CacheMode::NoStore => p::CacheMode::NoStore,

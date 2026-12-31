@@ -69,7 +69,7 @@ impl Key {
 }
 
 /// Si `path` es `root` o esta dentro, dos rutas resueltas.
-pub(crate) fn inside(path: &Path, root: &Path) -> bool {
+pub fn inside(path: &Path, root: &Path) -> bool {
     if posix() {
         return path.starts_with(root);
     }

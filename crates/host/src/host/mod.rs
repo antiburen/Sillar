@@ -3360,6 +3360,7 @@ impl Processes {
                 priority,
                 progress,
                 window_sync,
+                opaque_origin,
                 ..
             } => {
                 let body = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| sillar_net::Body::from(b.0)));
@@ -3386,8 +3387,9 @@ impl Processes {
                 // El `XMLHttpRequest` sincrono de la ventana no pasa por el service worker, como en
                 // Chrome (y su relevo usa el hilo principal de un renderer, que puede ser el que
                 // espera). Quien lo diga sin serlo solo se salta el suyo.
-                let skips_worker =
-                    window_sync && !keepalive && destination == sillar_protocol::Destination::Empty && mode == sillar_protocol::RequestMode::Cors;
+                // Un worker `data:` no es cliente de ningun service worker.
+                let skips_worker = opaque_origin
+                    || window_sync && !keepalive && destination == sillar_protocol::Destination::Empty && mode == sillar_protocol::RequestMode::Cors;
                 let early = if skips_worker { None } else { self.sw.early_preload(page, mode, &headers, &url) };
                 let checked = early.is_none() && !lists.is_empty();
                 if checked && Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && !crate::csp::allowed(&lists, &u, &own)) {
@@ -3417,8 +3419,8 @@ impl Processes {
                 };
                 let headers = self.sw.unshow(page, headers);
                 let range = headers.iter().find(|h| h.0.eq_ignore_ascii_case("range")).map(|h| h.1.clone());
-                let mut req = match broker::build_request(ctx, &url, &method, &headers, body, destination, mode, credentials, cache, redirect, referrer_policy)
-                {
+                let built = broker::build_request(ctx, &url, &method, &headers, body, destination, mode, credentials, cache, redirect, referrer_policy);
+                let mut req = match built.and_then(|r| if opaque_origin { broker::from_opaque_origin(r) } else { Ok(r) }) {
                     Ok(r) => r,
                     Err(broker::Reject::Policy(why)) => {
                         if let Some(mut e) = log {
@@ -3459,11 +3461,11 @@ impl Processes {
                     req.destination = sillar_net::Destination::SharedWorker;
                 }
                 // Con acceso concedido, sus peticiones a su propio sitio llevan sus cookies.
-                if storage_access::has_access(p) {
+                if !opaque_origin && storage_access::has_access(p) {
                     req.storage_access = Some(Site::from_origin(&ctx.origin));
                 }
-                let csp = (!lists.is_empty()).then(|| Arc::new(Mutex::new(None)));
-                if let Some(c) = &csp {
+                let csp = (!lists.is_empty()).then(|| (sillar_webapi::csp_report_url(req.url.as_str()), Arc::new(Mutex::new(None))));
+                if let Some((_, c)) = &csp {
                     req.redirect_check = Some(crate::csp::redirect_check(lists, own, c.clone()));
                 }
                 let gone = Arc::new(Mutex::new(false));
@@ -3522,7 +3524,7 @@ impl Processes {
                     let _ = self.send(host_id, reply_err(NetErrorCode::Failed));
                 }
             }
-            B::WsOpen { doc, socket, worker, url, protocols, .. } => {
+            B::WsOpen { doc, socket, worker, url, protocols, opaque_origin, .. } => {
                 let Some(ctx) = &p.ctx else { return };
                 let Some(h) = self.hosts.get(&host_id) else { return };
                 // La `connect-src` de quien lo abre: el renderer ya la mira, pero no es de fiar.
@@ -3538,7 +3540,7 @@ impl Processes {
                     sockets::refuse(&h.chan, page, doc, socket);
                     return;
                 }
-                let verdict = self.sockets.open(h.chan.clone(), &p.net.client, p.net.incognito, ctx, page, doc, socket, &url, protocols);
+                let verdict = self.sockets.open(h.chan.clone(), &p.net.client, p.net.incognito, ctx, page, doc, socket, &url, protocols, opaque_origin);
                 if verdict == sockets::Verdict::Duplicate {
                     self.violation(host_id, format!("WebSocket {socket} repetido"), out);
                 }

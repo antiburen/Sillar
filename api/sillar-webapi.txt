@@ -48,7 +48,7 @@ Window:: fn element_state(&self, node: NodeId) -> sillar_css::StateFlags
 Window:: fn eval(&mut self, source: &str, name: &str) -> Result<String, String>
 Window:: fn expects_more(&self) -> bool
 Window:: fn fail_pending_fetches(&mut self)
-Window:: fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str)
+Window:: fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str, requested: &str)
 Window:: fn fetch_data(&mut self, id: crate::RequestId, data: &[u8])
 Window:: fn fetch_finished(&mut self, id: crate::RequestId, ok: bool)
 Window:: fn fetch_response(&mut self, id: crate::RequestId, head: &crate::ResponseHead)
@@ -298,6 +298,7 @@ use sillar_webapi_host::credentials
 use sillar_webapi_host::csp::DENY_ALL as CSP_DENY_ALL
 use sillar_webapi_host::csp::integrity_matches
 use sillar_webapi_host::csp::redirect_allowed as csp_redirect_allowed
+use sillar_webapi_host::csp::report_url as csp_report_url
 use sillar_webapi_host::csp::{ CONNECT as CSP_CONNECT, FONT as CSP_FONT, IMG as CSP_IMG, MEDIA as CSP_MEDIA, SCRIPT as CSP_SCRIPT, STYLE as CSP_STYLE, STYLE_ATTR as CSP_STYLE_ATTR, WORKER as CSP_WORKER, violation_message as csp_violation_message }
 use sillar_webapi_host::csp::{Disposition as CspDisposition, enforced_lists as csp_enforced_lists, evaluate as csp_evaluate}
 use sillar_webapi_host::devices

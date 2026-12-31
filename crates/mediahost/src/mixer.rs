@@ -111,7 +111,7 @@ enum Sink {
 
 struct Voice {
     control: Control<Arc<Shm>>,
-    ring: RingReader<Shm>,
+    ring: RingReader<Arc<Shm>>,
     has_audio: bool,
     has_video: bool,
     /// La pagina esta oculta.
@@ -155,8 +155,8 @@ struct Voice {
 }
 
 impl Voice {
-    fn new(control: Arc<Shm>, ring: Shm, now: Instant) -> Option<Voice> {
-        let ring = RingReader::new(ring)?;
+    fn new(control: Arc<Shm>, ring: impl Into<Arc<Shm>>, now: Instant) -> Option<Voice> {
+        let ring = RingReader::new(ring.into())?;
         Some(Voice {
             control: Control(control),
             ring,
@@ -545,7 +545,7 @@ impl Mixer {
 
     /// Anade un reproductor. El hilo se arranca con el primero.
     /// Un numero que ya tiene voz no se reemplaza (`false`).
-    pub fn add(&self, player: u32, control: Arc<Shm>, ring: Shm) -> bool {
+    pub fn add(&self, player: u32, control: Arc<Shm>, ring: impl Into<Arc<Shm>>) -> bool {
         let Some(v) = Voice::new(control, ring, Instant::now()) else { return false };
         let mut g = self.inner.lock();
         if g.contains_key(&player) {

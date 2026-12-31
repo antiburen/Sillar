@@ -139,6 +139,7 @@ pub use scripts::ScriptOutcome;
 pub use sillar_webapi_cache::set_in_flight_limit_for_tests as cache_in_flight_limit_for_tests;
 pub use sillar_webapi_host::csp::integrity_matches;
 pub use sillar_webapi_host::csp::redirect_allowed as csp_redirect_allowed;
+pub use sillar_webapi_host::csp::report_url as csp_report_url;
 pub use sillar_webapi_host::csp::{
     CONNECT as CSP_CONNECT, FONT as CSP_FONT, IMG as CSP_IMG, MEDIA as CSP_MEDIA, SCRIPT as CSP_SCRIPT, STYLE as CSP_STYLE, STYLE_ATTR as CSP_STYLE_ATTR,
     WORKER as CSP_WORKER, violation_message as csp_violation_message,

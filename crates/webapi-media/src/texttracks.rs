@@ -594,6 +594,7 @@ fn load(cx: &Cx, rt: &mut Runtime, tv: Value, t: u64, media: NodeId) -> Res<()> 
     data::<TrackData, _>(cx, t, |x| x.src = src);
     let id = url.filter(|u| crate::csp::check_media(cx, u)).and_then(|url| {
         let request = FetchRequest {
+            opaque_origin: false,
             url,
             method: "GET".into(),
             headers: Vec::new(),

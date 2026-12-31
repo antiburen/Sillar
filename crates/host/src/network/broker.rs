@@ -267,6 +267,17 @@ pub fn build_request(
     Ok(req)
 }
 
+/// Lo que pide un worker de origen opaco (`data:`) no va en nombre de su documento: sale con un
+/// origen opaco (`Origin: null`, sin las credenciales `same-origin`), y `same-origin` no alcanza a
+/// ningun servidor.
+pub fn from_opaque_origin(mut req: Request) -> Result<Request, Reject> {
+    if req.mode == Mode::SameOrigin && req.url.scheme() != "data" {
+        return Err(Reject::Policy("same-origin a otro origen"));
+    }
+    req.initiator = Some(Origin::new_opaque());
+    Ok(req)
+}
+
 /// El archivo de una peticion a `file:`. Solo la hace un documento del disco, para lo que usa como
 /// script clasico, estilo, imagen, fuente o medio: nunca con CORS (salvo las fuentes, como Chrome),
 /// con `fetch` ni para un worker.
@@ -683,6 +694,9 @@ impl Pace {
     }
 }
 
+/// La URL pedida y el hueco de [`crate::csp::redirect_check`].
+pub type CspReport = (String, Arc<std::sync::Mutex<Option<String>>>);
+
 /// Bombea los eventos de una peticion hacia el renderer. Se ejecuta en su propio hilo.
 ///
 /// Las respuestas opacas pasan por ORB ([`sillar_net::orb`]): hasta decidir no se envia ni la cabecera, y si
@@ -691,15 +705,15 @@ impl Pace {
 /// se cancela, como en Chrome; el renderer recibe lo mismo que con una respuesta vacia: la
 /// cabecera y el fin sin error.
 ///
-/// `csp`: donde la comprobacion de las redirecciones deja el origen que nego, para avisar al
-/// renderer (`NetBlocked`) antes del `NetEnd`. Con `log`, deja la peticion en el registro de
+/// `csp`: la URL pedida y donde la comprobacion de las redirecciones deja el origen que nego, para
+/// avisar al renderer (`NetBlocked`) antes del `NetEnd`. Con `log`, deja la peticion en el registro de
 /// red de prueba al terminar.
 #[allow(clippy::too_many_arguments)]
 pub fn pump(
     fetch: Fetch,
     chan: Arc<AsyncChannel>,
     (page, request): (p::PageId, p::RequestId),
-    csp: Option<Arc<std::sync::Mutex<Option<String>>>>,
+    csp: Option<CspReport>,
     worker: Option<crate::csp::WorkerSlot>,
     log: Option<crate::netlog::Entry>,
     gone: &Mutex<bool>,
@@ -716,7 +730,7 @@ pub(crate) fn pump_parking(
     fetch: Fetch,
     chan: Arc<AsyncChannel>,
     (page, request): (p::PageId, p::RequestId),
-    csp: Option<Arc<std::sync::Mutex<Option<String>>>>,
+    csp: Option<CspReport>,
     worker: Option<crate::csp::WorkerSlot>,
     mut log: Option<crate::netlog::Entry>,
     gone: &Mutex<bool>,
@@ -919,9 +933,10 @@ pub(crate) fn pump_parking(
             }
             Event::Error(e) => {
                 if matches!(e, sillar_net::NetError::Blocked(sillar_net::BlockReason::Csp))
-                    && let Some(blocked) = csp.as_ref().and_then(|c| c.lock().ok()?.take())
+                    && let Some((requested, slot)) = csp.as_ref()
+                    && let Some(blocked) = slot.lock().ok().and_then(|mut b| b.take())
                 {
-                    send(&chan, &p::ToRenderer::NetBlocked { page, request, blocked }, &mut patience);
+                    send(&chan, &p::ToRenderer::NetBlocked { page, request, blocked, requested: requested.clone() }, &mut patience);
                 }
                 send(&chan, &p::ToRenderer::NetEnd { page, request, error: Some(error_code(&e)), body: None }, &mut patience);
                 break;

@@ -2794,6 +2794,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
         let destination = if scenario == "fetch_espera_script" { Destination::Script } else { Destination::Empty };
         let mode = if scenario == "fetch_espera_sin_cors" { RequestMode::NoCors } else { mode };
         let message = ToBrowser::Fetch {
+            opaque_origin: false,
             page,
             doc,
             request: if window_sync { 1 << 31 | 9 } else { 9 },
@@ -2830,6 +2831,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
     let take = |request: u32, method: &str| {
         let (page, doc) = thread.get();
         send(&ToBrowser::Fetch {
+            opaque_origin: false,
             page,
             doc,
             request,
@@ -3025,10 +3027,11 @@ fn hostile_main() -> ! {
 fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<Vec<u8>>, (page, doc): (u32, u64), port: &str) {
     let open = |page, doc, socket, worker, host: &str, path: &str| {
         let url = format!("ws://{host}:{port}/{path}");
-        send(&ToBrowser::WsOpen { page, doc, socket, worker, url, protocols: Vec::new() });
+        send(&ToBrowser::WsOpen { opaque_origin: false, page, doc, socket, worker, url, protocols: Vec::new() });
     };
     let script = |request: u64, path: &str, worker: u32| {
         send(&ToBrowser::Fetch {
+            opaque_origin: false,
             page,
             doc,
             request: request as sillar_protocol::RequestId,

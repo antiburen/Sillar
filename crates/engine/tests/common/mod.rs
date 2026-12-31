@@ -240,7 +240,7 @@ impl Host for Fake {
     fn preconnect(&mut self, origin: &str, dns_only: bool, anonymous: bool) {
         self.preconnects.push((origin.into(), dns_only, anonymous));
     }
-    fn ws_open(&mut self, socket: u32, _worker: u32, url: &str, protocols: &[String]) {
+    fn ws_open(&mut self, socket: u32, _from: (u32, bool), url: &str, protocols: &[String]) {
         self.sockets.push(WsCall::Open { socket, url: url.into(), protocols: protocols.to_vec() });
     }
     fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>) {
@@ -768,7 +768,7 @@ impl Test {
                 && let (Ok(t), Ok(doc)) = (sillar_url::Url::parse(t), sillar_url::Url::parse(&self.host.doc_url))
                 && !sillar_webapi::csp_redirect_allowed(lists, &t, &doc)
             {
-                self.page.fetch_blocked(&mut self.host, id, &t.origin().serialize());
+                self.page.fetch_blocked(&mut self.host, id, &t.origin().serialize(), &req.url);
                 self.page.fetch_end(&mut self.host, id, false);
                 continue;
             }

@@ -595,3 +595,51 @@ fn idle_sockets_do_not_turn_and_wake_for_orders() {
         srv.finish();
     }
 }
+
+#[test]
+fn pings_received_together_get_one_pong() {
+    let srv = serve(|mut s| {
+        handshake(&mut s, &Hs::default());
+        let mut flood: Vec<u8> = (0..500u16).flat_map(|n| frame(fr::OP_PING, true, &n.to_be_bytes())).collect();
+        flood.extend(frame(fr::OP_TEXT, true, b"fin"));
+        s.write_all(&flood).unwrap();
+        let mut pongs = Vec::new();
+        while pongs.last() != Some(&499u16.to_be_bytes().to_vec()) {
+            let (op, _, payload) = read_client(&mut s);
+            assert_eq!(op, fr::OP_PONG);
+            pongs.push(payload);
+        }
+        // Lo escrito puede llegar en varias lecturas, no en quinientas.
+        assert!(pongs.len() < 50, "{}", pongs.len());
+        s.write_all(&frame(fr::OP_CLOSE, true, &1000u16.to_be_bytes())).unwrap();
+        let _ = read_client(&mut s);
+    });
+    let mut ws = client().websocket(WsRequest::new(srv.url()));
+    assert_eq!(closed(&collect(&mut ws)), (1000, true));
+    srv.finish();
+}
+
+#[test]
+fn queued_messages_without_bytes_hold_the_server_back_too() {
+    const COUNT: usize = 200_000;
+    let srv = serve(|mut s| {
+        handshake(&mut s, &Hs::default());
+        s.set_write_timeout(Some(Duration::from_secs(120))).unwrap();
+        let mut flood = frame(fr::OP_TEXT, true, b"").repeat(COUNT);
+        flood.extend(frame(fr::OP_CLOSE, true, &1000u16.to_be_bytes()));
+        s.write_all(&flood).unwrap();
+        let _ = s.read(&mut [0u8; 64]);
+    });
+    let mut ws = client().websocket(WsRequest::new(srv.url()));
+    // Nadie recoge los mensajes: la cola llega a su tope y ahi se queda.
+    let end = Instant::now() + Duration::from_secs(120);
+    while ws.ctl.sh.in_bytes.load(Ordering::Acquire) <= MAX_QUEUED_IN {
+        assert!(Instant::now() < end, "los mensajes vacios no cuentan");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let ev = collect(&mut ws);
+    assert_eq!(ev.iter().filter(|e| matches!(e, WsEvent::Text(_))).count(), COUNT);
+    assert_eq!(closed(&ev), (1000, true));
+    assert_eq!(ws.ctl.sh.in_bytes.load(Ordering::Acquire), 0);
+    srv.finish();
+}

@@ -26,6 +26,7 @@ impl Doc {
             Some(_) => (RequestMode::Cors, Credentials::SameOrigin),
         };
         FetchRequest {
+            opaque_origin: false,
             url: url.to_string(),
             destination,
             mode,

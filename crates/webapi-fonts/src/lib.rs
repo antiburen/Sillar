@@ -107,6 +107,7 @@ fn fetch(cx: &Cx, d: &FontDownload) -> Option<RequestId> {
         return None;
     }
     let request = FetchRequest {
+        opaque_origin: false,
         url: url.as_str().to_string(),
         method: "GET".into(),
         headers: Vec::new(),

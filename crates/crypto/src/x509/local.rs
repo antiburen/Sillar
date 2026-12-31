@@ -63,7 +63,8 @@ impl Object {
             }
             return;
         }
-        if self.certs.is_empty() {
+        // Lo no fiable vale tambien por los atributos, por si el certificado no se lee.
+        if self.certs.is_empty() || trust == Trust::Distrusted {
             if let (Some(issuer), Some(serial)) = (self.issuer, &self.serial)
                 && let Some(number) = der::single(serial, der::INTEGER)
             {

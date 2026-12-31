@@ -125,11 +125,14 @@ pub struct FetchRequest {
     pub progress: bool,
     /// Archivos elegidos que van dentro de `body` (ver `ToBrowser::Fetch`).
     pub files: Vec<sillar_protocol::FileSpan>,
+    /// Lo pide un worker de origen opaco (ver `ToBrowser::Fetch`).
+    pub opaque_origin: bool,
 }
 
 impl FetchRequest {
     pub fn get(url: &str, destination: Destination) -> FetchRequest {
         FetchRequest {
+            opaque_origin: false,
             url: url.to_string(),
             method: "GET".into(),
             headers: Vec::new(),
@@ -208,8 +211,8 @@ pub trait EngineHost {
         let _ = (url, dns_only, anonymous);
     }
     /// WebSocket `socket` del documento actual: abrir, enviar, cerrar y cortar.
-    fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: Vec<String>) {
-        let _ = (socket, worker, url, protocols);
+    fn ws_open(&mut self, socket: u32, (worker, opaque_origin): (u32, bool), url: &str, protocols: Vec<String>) {
+        let _ = (socket, worker, opaque_origin, url, protocols);
     }
     fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>) {
         let _ = (socket, binary, data);
@@ -480,8 +483,9 @@ pub trait PageEngine {
         body: Option<&sillar_protocol::BodyTiming>,
     ) {
     }
-    /// El navegador no siguio una redireccion de `id` por la CSP; `blocked`: el origen negado.
-    fn fetch_blocked(&mut self, host: &mut dyn EngineHost, id: RequestId, blocked: &str) {}
+    /// El navegador no siguio una redireccion de `id` por la CSP; `blocked`: el origen negado;
+    /// `requested`: la URL pedida, la unica que se le dice a la pagina.
+    fn fetch_blocked(&mut self, host: &mut dyn EngineHost, id: RequestId, blocked: &str, requested: &str) {}
     /// Novedad de un WebSocket del documento actual.
     fn ws_notice(&mut self, host: &mut dyn EngineHost, socket: u32, notice: sillar_engine::host::WsNotice) {}
     fn resize(&mut self, host: &mut dyn EngineHost, width: u32, height: u32, scale: f32);

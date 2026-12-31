@@ -977,7 +977,7 @@ impl Process {
                 e.resource_timing(h, request, None, body.as_ref());
                 e.fetch_end(h, request, error)
             }
-            T::NetBlocked { request, blocked, .. } => e.fetch_blocked(h, request, &blocked),
+            T::NetBlocked { request, blocked, requested, .. } => e.fetch_blocked(h, request, &blocked, &requested),
             T::UploadSent { doc, request, sent, .. } if doc == h.doc => e.upload_sent(h, request, sent),
             T::Input { doc, event, .. } if doc == h.doc || !event.acts_on_document() => {
                 let done = crate::tab_walk::input(e.as_mut(), h, doc, &event);

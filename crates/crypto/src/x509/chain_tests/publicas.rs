@@ -228,6 +228,25 @@ fn lo_no_fiable_no_vale_nunca() {
 }
 
 #[test]
+fn lo_no_fiable_quita_la_clave_aunque_no_sea_un_certificado_estricto() {
+    let r = three();
+    // Solo la parte firmada, sin firma: no es un certificado, pero la clave se lee.
+    let body = der::single(&r.one, der::SEQUENCE).unwrap();
+    let mut rest = der::Reader::new(body);
+    rest.expect(der::SEQUENCE).unwrap();
+    let odd = wrap(der::SEQUENCE, &body[..body.len() - rest.remaining().len()]);
+    assert!(Certificate::parse(&odd).is_err());
+    let marked = object(&format!("x-distrusted: true\n{}", pem("CERTIFICATE", &odd)));
+    for f in [files(|f| f.blocked = vec![pem("CERTIFICATE", &odd).into_bytes()]), files(|f| f.marked = vec![marked.clone().into_bytes()])] {
+        assert_eq!(world_under(&f), Err(ChainError::Distrusted));
+        assert!(!trust_anchors(&list(&r), &f).is_unreadable());
+    }
+    // Si ni la clave se lee, queda dicho, y con esas anclas no se conecta.
+    let unreadable = files(|f| f.blocked = vec![pem("CERTIFICATE", b"ilegible").into_bytes()]);
+    assert!(trust_anchors(&list(&r), &unreadable).is_unreadable());
+}
+
+#[test]
 fn marcas_de_confianza_del_administrador() {
     let r = three();
     let own = pem("CERTIFICATE", &r.own);

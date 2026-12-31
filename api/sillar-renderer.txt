@@ -102,7 +102,7 @@ engine: EngineHost: fn visibility_wanted(&mut self, wanted: u8)
 engine: EngineHost: fn window_op(&mut self, op: sillar_protocol::WindowOp)
 engine: EngineHost: fn ws_abort(&mut self, socket: u32)
 engine: EngineHost: fn ws_close(&mut self, socket: u32, code: Option<u16>, reason: &str)
-engine: EngineHost: fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: Vec<String>)
+engine: EngineHost: fn ws_open(&mut self, socket: u32, (worker, opaque_origin): (u32, bool), url: &str, protocols: Vec<String>)
 engine: EngineHost: fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>)
 engine: EngineHost: fn zoom_wheel(&mut self, zoom_in: bool)
 engine: EngineInit.background: bool
@@ -133,6 +133,7 @@ engine: FetchRequest.integrity: String
 engine: FetchRequest.keepalive: bool
 engine: FetchRequest.method: String
 engine: FetchRequest.mode: RequestMode
+engine: FetchRequest.opaque_origin: bool
 engine: FetchRequest.paced: bool
 engine: FetchRequest.priority: FetchPriority
 engine: FetchRequest.progress: bool
@@ -190,7 +191,7 @@ engine: PageEngine: fn document_end(&mut self, host: &mut dyn EngineHost, error:
 engine: PageEngine: fn document_timing(&mut self, host: &mut dyn EngineHost, body: &sillar_protocol::BodyTiming)
 engine: PageEngine: fn drag(&mut self, host: &mut dyn EngineHost, tell: sillar_protocol::drag::DragTell) -> Option<sillar_protocol::drag::DragAsk>
 engine: PageEngine: fn edit(&mut self, host: &mut dyn EngineHost, command: EditCommand, command_id: u32, data: Option<&Clipboard>)
-engine: PageEngine: fn fetch_blocked(&mut self, host: &mut dyn EngineHost, id: RequestId, blocked: &str)
+engine: PageEngine: fn fetch_blocked(&mut self, host: &mut dyn EngineHost, id: RequestId, blocked: &str, requested: &str)
 engine: PageEngine: fn fetch_data(&mut self, host: &mut dyn EngineHost, id: RequestId, data: &[u8])
 engine: PageEngine: fn fetch_end(&mut self, host: &mut dyn EngineHost, id: RequestId, error: Option<NetErrorCode>)
 engine: PageEngine: fn fetch_response(&mut self, host: &mut dyn EngineHost, id: RequestId, head: &ResponseHead)

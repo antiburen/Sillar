@@ -27,7 +27,7 @@ pub use types::*;
 pub use wire::{Bytes, DecodeError};
 
 /// Version del protocolo; ambos extremos deben coincidir.
-pub const PROTOCOL_VERSION: u16 = 79;
+pub const PROTOCOL_VERSION: u16 = 80;
 
 /// Memoria de WebAssembly de un renderer que no pide permiso; por encima, se pide al navegador
 /// ([`ToBrowser::WasmMemory`]) en escalones de [`WASM_STEP_BYTES`].

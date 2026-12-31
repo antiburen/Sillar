@@ -536,25 +536,41 @@ fn button(p: &mut Painter<Hit>, w: &BrowserWindow, t: &Theme, r: Rect, label: &s
     p.describe(|| sillar_chrome_a11y::Look::new(sillar_chrome_a11y::Role::Button, label));
 }
 
+/// Alto de cada fila de la lista de sugerencias.
+const ROW: f32 = 44.0;
+
+/// Donde va la lista de `rows` sugerencias del campo `f` (en la ventana): pegada a el y siempre
+/// entera dentro del contenido `c`, sin tapar la interfaz. `None` si el campo no se ve en el, si no
+/// cabe o si el navegador esta preguntando algo (`asking`): lo suyo se lee entero.
+fn suggest_rect(f: Rect, rows: usize, c: Rect, asking: bool) -> Option<Rect> {
+    let h = rows as f32 * ROW + 8.0;
+    let width = f.w.clamp(260.0, 420.0).min(c.w);
+    let seen = f.x < c.right() && f.right() > c.x && f.y < c.bottom() && f.bottom() > c.y;
+    if asking || !seen || h > c.h {
+        return None;
+    }
+    let below = f.bottom() + 2.0;
+    let y = if below + h > c.bottom() && f.y - h - 2.0 > c.y { f.y - h - 2.0 } else { below };
+    Some(Rect::new(f.x.clamp(c.x, c.right() - width), y.clamp(c.y, c.bottom() - h), width, h))
+}
+
 /// Lista de sugerencias y burbuja de la pestana activa, encima del contenido.
 pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c: Rect) {
     let tab = w.tab();
     let a = &sh.autofill;
-    if let Some(sg) = a.suggest.as_ref().filter(|x| x.tab == tab.id) {
+    let asking = tab.question().is_some() || tab.hung;
+    let shown = a.suggest.as_ref().filter(|x| x.tab == tab.id).and_then(|sg| {
         let f = sg.field.rect;
         let sc = w.scale.max(0.1);
-        let (fx, fy, fh) = (c.x + f.x as f32 / sc, c.y + f.y as f32 / sc, f.height as f32 / sc);
-        let rh = 44.0;
-        let width = (f.width as f32 / sc).clamp(260.0, 420.0);
-        let h = sg.items.len() as f32 * rh + 8.0;
-        let below = fy + fh + 2.0;
-        let y = if below + h > c.bottom() && fy - h - 2.0 > c.y { fy - h - 2.0 } else { below };
-        let r = Rect::new(fx.clamp(c.x, (c.right() - width).max(c.x)), y, width, h);
+        let field = Rect::new(c.x + f.x as f32 / sc, c.y + f.y as f32 / sc, f.width as f32 / sc, f.height as f32 / sc);
+        suggest_rect(field, sg.items.len(), c, asking).map(|r| (sg, r))
+    });
+    if let Some((sg, r)) = shown {
         p.shadow(r, 8.0, 14.0, t.shadow);
         p.rrect(r, 8.0, t.menu);
         p.hit(r, Hit::Overlay);
         for (i, it) in sg.items.iter().enumerate() {
-            let row = Rect::new(r.x, r.y + 4.0 + i as f32 * rh, r.w, rh);
+            let row = Rect::new(r.x, r.y + 4.0 + i as f32 * ROW, r.w, ROW);
             if *it == Item::Manage {
                 p.rect(Rect::new(row.x, row.y, row.w, 1.0), t.separator);
             }
@@ -564,7 +580,7 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
             let (main, detail, icon) = row_label(sh, it);
             p.icon(icon, Rect::new(row.x + 14.0, row.y + 13.0, 18.0, 18.0), t.icon);
             if detail.is_empty() {
-                p.text_in(&main, Rect::new(row.x + 44.0, row.y, row.w - 56.0, rh), 13.0, t.text, false, Align::Left);
+                p.text_in(&main, Rect::new(row.x + 44.0, row.y, row.w - 56.0, ROW), 13.0, t.text, false, Align::Left);
             } else {
                 p.text_in(&main, Rect::new(row.x + 44.0, row.y + 4.0, row.w - 56.0, 20.0), 13.0, t.text, false, Align::Left);
                 p.text_in(&detail, Rect::new(row.x + 44.0, row.y + 22.0, row.w - 56.0, 18.0), 11.0, t.text_dim, false, Align::Left);
@@ -614,5 +630,28 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
             button(p, w, t, Rect::new(r.right() - 20.0 - 204.0, by, 90.0, 34.0), s::PW_NEVER, Hit::PwBubble(1), false);
             button(p, w, t, Rect::new(r.right() - 20.0 - 304.0, by, 90.0, 34.0), s::PW_NOT_NOW, Hit::PwBubble(2), false);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_suggestion_list_stays_inside_the_page() {
+        let c = Rect::new(0.0, 80.0, 1000.0, 600.0);
+        let at = |x: f32, y: f32| suggest_rect(Rect::new(x, y, 200.0, 20.0), 3, c, false);
+        // Debajo del campo, o encima si abajo no cabe.
+        assert_eq!(at(100.0, 200.0).map(|r| r.y), Some(222.0));
+        assert_eq!(at(100.0, 640.0).map(|r| r.y), Some(498.0));
+        // Un campo que asoma por un borde: la lista no sale del contenido.
+        assert_eq!(at(100.0, 62.0).map(|r| r.y), Some(84.0));
+        assert_eq!(at(990.0, 200.0).map(|r| r.right()), Some(1000.0));
+        // Fuera de la vista, sin sitio o con una pregunta abierta, no hay lista.
+        for (x, y) in [(100.0, -4000.0), (100.0, 10.0), (100.0, 700.0), (-500.0, 200.0), (1200.0, 200.0)] {
+            assert_eq!(at(x, y), None, "{x} {y}");
+        }
+        assert_eq!(suggest_rect(Rect::new(100.0, 200.0, 200.0, 20.0), 20, c, false), None);
+        assert_eq!(suggest_rect(Rect::new(100.0, 200.0, 200.0, 20.0), 3, c, true), None);
     }
 }

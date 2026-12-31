@@ -323,7 +323,7 @@ fn serve(t: &mut Test, server: &wptserve::Server, served: &mut Served) -> usize 
             }
             wptserve::Outcome::NetworkError => t.page.fetch_end(&mut t.host, id, false),
             wptserve::Outcome::CspBlocked(origin) => {
-                t.page.fetch_blocked(&mut t.host, id, &origin);
+                t.page.fetch_blocked(&mut t.host, id, &origin, &req.url);
                 t.page.fetch_end(&mut t.host, id, false);
             }
         }

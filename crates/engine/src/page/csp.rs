@@ -193,12 +193,13 @@ impl Doc {
         Ok((!lists.is_empty()).then_some(lists))
     }
 
-    /// El navegador nego una redireccion de la peticion `id` a `blocked` (un origen): se avisa
-    /// con las politicas que lo niegan, como si se hubiera pedido alli.
-    pub(super) fn redirect_blocked(&mut self, host: &mut dyn Host, what: &Fetch, blocked: &str) {
+    /// El navegador nego una redireccion de la peticion de `requested` a `blocked` (un origen):
+    /// avisa con las politicas que niegan el destino, y en el aviso va la URL pedida.
+    pub(super) fn redirect_blocked(&mut self, host: &mut dyn Host, what: &Fetch, blocked: &str, requested: &str) {
         let (Some((directive, names)), Ok(url)) = (directive(what, None), Url::parse(blocked)) else { return };
         let nonce = self.nonce_of(what);
-        self.csp_allows(host, directive, names, &url, &nonce);
+        let doc = self.url.clone();
+        self.judge(host, directive, &sillar_webapi::csp_report_url(requested), |p, _| p.allows_nonced(names, &url, &doc, &nonce));
     }
 
     /// `base-uri` para un `<base>` que vio el escaner, sin avisar (lo hara el parser).

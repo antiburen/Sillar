@@ -15,7 +15,7 @@ use crate::connect::{Sock, Stream};
 use crate::error::NetError;
 use crate::error::TimeoutPhase;
 use crate::roots::{RootsVerifier, system_anchors};
-use sillar_sys::tls::{CertificateInfo, ConnectionInfo, HAS_SYSTEM_TLS, TlsError, TlsStream as SchannelStream, TlsVersion};
+use sillar_sys::tls::{CertificateInfo, ConnectionInfo, HAS_SYSTEM_TLS, TlsError, TlsSessions, TlsStream as SchannelStream, TlsVersion};
 use sillar_tls::{CertError, CertVerifier, ClientConfig, VerifiedChain};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -232,6 +232,37 @@ fn empty_info() -> CertificateInfo {
     }
 }
 
+/// Contextos de sesiones TLS como mucho por cliente.
+const MAX_TLS_CONTEXTS: usize = 256;
+
+/// Las sesiones TLS del sistema, separadas como el fondo de conexiones (sitio de nivel superior y
+/// modo de credenciales), como Chrome: el ticket recibido en un contexto no se ofrece en otro. Cada
+/// cliente (perfil, incognito) tiene las suyas y se van con el.
+#[derive(Default)]
+pub(crate) struct TlsContexts(Mutex<Vec<((String, bool), TlsSessions)>>);
+
+impl TlsContexts {
+    /// `None` si el sistema no da unas: la conexion va aparte.
+    pub(crate) fn of(&self, partition: String, credentials: bool) -> Option<TlsSessions> {
+        let key = (partition, credentials);
+        let mut list = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        // El ultimo usado, al final; sobra el primero.
+        let sessions = match list.iter().position(|(k, _)| *k == key) {
+            Some(i) => list.remove(i).1,
+            None => TlsSessions::new().ok()?,
+        };
+        if list.len() >= MAX_TLS_CONTEXTS {
+            list.remove(0);
+        }
+        list.push((key, sessions.clone()));
+        Some(sessions)
+    }
+
+    pub(crate) fn forget(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 /// Negocia TLS sobre `tcp` con `host` (sin corchetes). Con `own_tls13`, primero el propio y, si el
 /// servidor solo habla TLS 1.2, Schannel sobre una conexion nueva de `reconnect`.
 pub(crate) fn handshake(
@@ -239,7 +270,7 @@ pub(crate) fn handshake(
     host: &str,
     alpn: &[&[u8]],
     own_tls13: bool,
-    apart: bool,
+    sessions: Option<TlsSessions>,
     reconnect: impl FnOnce() -> Result<TcpStream, NetError>,
 ) -> Result<Stream, NetError> {
     let tcp = if own_tls13 || !HAS_SYSTEM_TLS {
@@ -251,8 +282,11 @@ pub(crate) fn handshake(
     } else {
         tcp
     };
-    let connect = if apart { SchannelStream::connect_apart } else { SchannelStream::connect };
-    let tls = connect(Sock::new(tcp), host, alpn).map_err(NetError::from_tls)?;
+    let tls = match &sessions {
+        Some(s) => SchannelStream::connect_in(Sock::new(tcp), host, alpn, s),
+        None => SchannelStream::connect_apart(Sock::new(tcp), host, alpn),
+    }
+    .map_err(NetError::from_tls)?;
     Ok(Stream::Tls(Box::new(tls)))
 }
 
@@ -280,7 +314,7 @@ pub fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Dura
         let _ = tcp.set_write_timeout(Some(timeout));
         Ok(tcp)
     };
-    let mut s = handshake(open()?, host, crate::fetch::ALPN, own, false, open)?;
+    let mut s = handshake(open()?, host, crate::fetch::ALPN, own, None, open)?;
     let i = s.tls_info().cloned().ok_or(NetError::ConnectionClosed)?;
     let own = matches!(s, Stream::Own(_));
     s.shutdown();

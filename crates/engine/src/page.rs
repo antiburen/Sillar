@@ -1114,13 +1114,13 @@ impl Page {
 
     /// El anfitrion no siguio una redireccion de la peticion `id` por la CSP (`connect-src`);
     /// `blocked` es el origen del destino. Despues llega su [`Page::fetch_end`].
-    pub fn fetch_blocked(&mut self, host: &mut dyn Host, id: RequestId, blocked: &str) {
+    pub fn fetch_blocked(&mut self, host: &mut dyn Host, id: RequestId, blocked: &str, requested: &str) {
         let Some(d) = &mut self.doc else { return };
         match d.fetches.get(&id).cloned() {
             Some(Fetch::Script(sid, ..)) => {
-                d.js(|w| w.fetch_blocked(sid, blocked));
+                d.js(|w| w.fetch_blocked(sid, blocked, requested));
             }
-            Some(what) => d.redirect_blocked(host, &what, blocked),
+            Some(what) => d.redirect_blocked(host, &what, blocked, requested),
             None => {}
         }
     }

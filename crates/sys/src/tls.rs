@@ -211,6 +211,17 @@ impl From<TlsError> for io::Error {
     }
 }
 
+/// Las sesiones TLS que se pueden reanudar: las de las conexiones abiertas con este valor (o con
+/// una copia suya) y ninguna otra. Se olvidan cuando se suelta.
+#[derive(Clone)]
+pub struct TlsSessions(os::Sessions);
+
+impl TlsSessions {
+    pub fn new() -> Result<TlsSessions, TlsError> {
+        os::Sessions::new().map(TlsSessions)
+    }
+}
+
 /// Una conexion TLS de cliente sobre `stream`.
 pub struct TlsStream<S>(os::TlsStream<S>);
 
@@ -219,6 +230,11 @@ impl<S: Read + Write> TlsStream<S> {
     /// validacion del certificado es obligatoria.
     pub fn connect(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
         os::TlsStream::connect(stream, server_name, alpn).map(TlsStream)
+    }
+
+    /// Como [`TlsStream::connect`], reanudando solo las sesiones de `sessions`.
+    pub fn connect_in(stream: S, server_name: &str, alpn: &[&[u8]], sessions: &TlsSessions) -> Result<TlsStream<S>, TlsError> {
+        os::TlsStream::connect_in(stream, server_name, alpn, &sessions.0).map(TlsStream)
     }
 
     /// Como [`TlsStream::connect`], con credenciales solo para esta conexion: no reanuda la sesion de

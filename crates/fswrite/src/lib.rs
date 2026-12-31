@@ -94,6 +94,12 @@ fn own_temp(name: &str) -> bool {
     hex.is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// Lo que se va a crear o borrar sigue por debajo de lo abierto: la carpeta puede haber pasado a
+/// ser un enlace despues de resolverla.
+fn below(target: &Path, at: &Where) -> Result<(), FsError> {
+    if sillar_fsaccess::inside(target, &at.root) { Ok(()) } else { Err(FsError::NotAllowed) }
+}
+
 /// La ruta, con su carpeta ya sin enlaces puestos despues de comprobarla (donde el sistema sabe).
 fn pinned(path: &Path) -> Result<Pinned, FsError> {
     pin(path).map_err(disk)
@@ -141,6 +147,12 @@ impl Temp {
         }
         let at = pinned(&path)?;
         let file = new.open(&at).map_err(disk)?;
+        if let Err(moved) = at.holds(&file) {
+            // Vacio y con un nombre que nadie mas tiene: se quita de donde haya ido.
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(disk(moved));
+        }
         let temp = Temp { note, file: Some(file), path };
         // Un disco sin flujos con nombre no la admite, ni un sistema sin la marca.
         let _ = sillar_sys::system::mark_from_internet(at.as_ref());
@@ -273,7 +285,7 @@ impl Desk {
         let temp = Temp::beside(&target, self.notes(private))?;
         let mut copy = None;
         if keep {
-            let old = sillar_sys::links::open(&target).map_err(disk)?;
+            let old = sillar_sys::links::open_resolved(&target).map_err(disk)?;
             let len = old.metadata().map_err(disk)?.len();
             if len > self.caps.file {
                 return Err(FsError::Quota);
@@ -371,6 +383,7 @@ impl Desk {
     pub fn create(&mut self, places: &Places, at: &Where, name: &str, directory: bool, private: bool) -> Answer {
         let dir = at.resolve(places, true).map_err(walk_error)?;
         let target = places.child(&dir, name, directory).map_err(walk_error)?;
+        below(&target, at)?;
         if std::fs::symlink_metadata(&target).is_err() {
             if directory {
                 std::fs::create_dir(pinned(&target)?).map_err(disk)?;
@@ -388,6 +401,7 @@ impl Desk {
         }
         let meta = std::fs::symlink_metadata(dir.join(name)).map_err(|_| FsError::NotFound)?;
         let target = places.child(&dir, name, meta.is_dir()).map_err(walk_error)?;
+        below(&target, at)?;
         places.removable(&target, recursive).map_err(walk_error)?;
         let at = pinned(&target)?;
         let done = match (meta.is_dir(), recursive) {

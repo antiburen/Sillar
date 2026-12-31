@@ -22,5 +22,5 @@ mod walk;
 
 pub use local::{Folder, Kind, lives_where_named, storage_key};
 pub use names::{valid_name, writable_name};
-pub use places::{Places, Refusal};
+pub use places::{Places, Refusal, inside};
 pub use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative};

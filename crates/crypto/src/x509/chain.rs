@@ -97,6 +97,8 @@ pub struct TrustAnchors {
     /// `nameConstraints` que se imponen a las autoridades con esa clave, ademas de las suyas.
     pub(super) imposed_names: HashMap<Vec<u8>, &'static [u8]>,
     ct_logs: Option<CtLogs>,
+    /// Algo que quitaba confianza no se ha podido leer.
+    unreadable: bool,
 }
 
 struct Anchor {
@@ -174,6 +176,15 @@ impl TrustAnchors {
     /// una extension `nameConstraints`).
     pub fn impose_names(&mut self, spki: &[u8], constraints: &'static [u8]) {
         self.imposed_names.insert(spki.to_vec(), constraints);
+    }
+
+    pub(super) fn mark_unreadable(&mut self) {
+        self.unreadable = true;
+    }
+
+    /// Algo que quitaba confianza no se ha podido leer: con estas anclas no se debe conectar.
+    pub fn is_unreadable(&self) -> bool {
+        self.unreadable
     }
 
     fn is_distrusted(&self, c: &Certificate<'_>) -> bool {

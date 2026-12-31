@@ -9,7 +9,7 @@ use sillar_crypto::fachada::{self, Curve};
 use sillar_net::*;
 use sillar_sys::tls::set_test_root;
 use sillar_tls::server::{self, Ca, Faults, Setup};
-use sillar_url::Url;
+use sillar_url::{Site, Url};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -79,9 +79,11 @@ fn a_client_apart_neither_resumes_nor_leaves_a_session() {
     let client = |tls_apart| {
         Client::new(Config { incognito: true, max_idle_connections: 0, read_timeout: Duration::from_secs(60), tls_apart, ..Config::default() }).unwrap()
     };
-    let (browsing, apart) = (client(false), client(true));
-    let get = |client: &Client| {
-        let mut fetch = client.fetch(Request::get(url.clone()));
+    let (browsing, apart, private) = (client(false), client(true), client(false));
+    let get_under = |client: &Client, top: &str| {
+        let mut request = Request::get(url.clone());
+        request.top_level_site = Some(Site::from_url(&Url::parse(top).unwrap()));
+        let mut fetch = client.fetch(request);
         loop {
             match fetch.recv() {
                 Some(Event::Done { .. }) => break,
@@ -92,9 +94,17 @@ fn a_client_apart_neither_resumes_nor_leaves_a_session() {
         }
         offered.recv().unwrap()
     };
+    let get = |client: &Client| get_under(client, "https://a.example/");
     assert!(!get(&apart), "no habia ninguna sesion");
     assert!(!get(&browsing), "la conexion aparte dejo su sesion");
     assert!(get(&browsing), "sin reanudacion entre conexiones normales la prueba no dice nada");
     assert!(!get(&apart), "la conexion aparte reanuda la de la navegacion");
     assert!(!get(&apart), "la conexion aparte reanuda otra aparte");
+    // Cada sitio de nivel superior y cada cliente, lo suyo.
+    assert!(!get_under(&browsing, "https://b.example/"), "reanuda la sesion de otro sitio");
+    assert!(get_under(&browsing, "https://b.example/"));
+    assert!(!get(&private), "reanuda la sesion de otro cliente");
+    assert!(get(&browsing));
+    browsing.forget_tls_sessions();
+    assert!(!get(&browsing), "reanuda una sesion olvidada");
 }

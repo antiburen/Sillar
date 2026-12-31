@@ -498,14 +498,16 @@ network::broker: fn destination(d: p::Destination) -> Destination
 network::broker: fn error_code(e: &NetError) -> p::NetErrorCode
 network::broker: fn filter_head(h: &sillar_net::ResponseHead) -> (p::ResponseHead, bool)
 network::broker: fn form_navigation(method: &str, content_type: Option<&str>, body: Option<Body>) -> Option<(Method, Option<String>, Option<Body>)>
+network::broker: fn from_opaque_origin(mut req: Request) -> Result<Request, Reject>
 network::broker: fn is_pdf_mime(content_type: &str) -> bool
 network::broker: fn mime_essence(content_type: &str) -> String
 network::broker: fn opaque_content_class(content_type: &str) -> String
-network::broker: fn pump(fetch: Fetch, chan: Arc<AsyncChannel>, (page, request): (p::PageId, p::RequestId), csp: Option<Arc<std::sync::Mutex<Option<String>>>>, worker: Option<crate::csp::WorkerSlot>, log: Option<crate::netlog::Entry>, gone: &Mutex<bool>, pace: Option<Arc<Pace>>)
+network::broker: fn pump(fetch: Fetch, chan: Arc<AsyncChannel>, (page, request): (p::PageId, p::RequestId), csp: Option<CspReport>, worker: Option<crate::csp::WorkerSlot>, log: Option<crate::netlog::Entry>, gone: &Mutex<bool>, pace: Option<Arc<Pace>>)
 network::broker: fn script_request(req: &mut Request, doc: &DocContext, referrer: Option<&str>, integrity: String)
 network::broker: fn to_document_head(h: &sillar_net::ResponseHead) -> p::ResponseHead
 network::broker: struct DocContext
 network::broker: struct Pace
+network::broker: type CspReport = (String, Arc<std::sync::Mutex<Option<String>>>)
 network::scripts: ScriptPolicy.enabled: bool
 network::scripts: ScriptPolicy.languages: Vec<String>
 network::scripts: ScriptPolicy.passkeys: bool

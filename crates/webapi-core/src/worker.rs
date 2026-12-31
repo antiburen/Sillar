@@ -751,6 +751,7 @@ pub struct NetRequest {
     pub priority: Priority,
     pub progress: bool,
     pub files: Vec<sillar_webapi_host::host::FileSpan>,
+    pub opaque_origin: bool,
 }
 impl From<FetchRequest> for NetRequest {
     fn from(r: FetchRequest) -> Self {
@@ -760,6 +761,7 @@ impl From<FetchRequest> for NetRequest {
             headers: r.headers,
             body: r.body.map(|b| b.to_vec()),
             files: r.files,
+            opaque_origin: r.opaque_origin,
             mode: r.mode,
             credentials: r.credentials,
             cache: r.cache,
@@ -783,6 +785,7 @@ impl From<NetRequest> for FetchRequest {
             headers: r.headers,
             body: r.body.map(Arc::from),
             files: r.files,
+            opaque_origin: r.opaque_origin,
             mode: r.mode,
             credentials: r.credentials,
             cache: r.cache,
@@ -815,7 +818,7 @@ pub enum Up {
     WsAbort(u64),
     Console(ConsoleLevel, String, String, u32),
     /// Ver [`Host::refused_import`].
-    RefusedImport(String, bool),
+    RefusedImport(String, Option<String>),
     Message(Vec<Item>, usize),
     /// Mensaje para el puerto con ese identificador.
     Port(u64, Vec<Item>, usize),
@@ -1108,6 +1111,8 @@ pub struct Child {
     pub csp: RefCell<Vec<crate::csp::Policy>>,
     /// Si aquella respuesta fue opaca (otro origen sin CORS).
     pub opaque: std::cell::Cell<bool>,
+    /// El origen del worker es opaco (`data:`, o lo creo uno que lo es).
+    pub opaque_origin: bool,
     /// El referente de lo que pide el worker (ver [`Child::script_from`]).
     pub referrer: RefCell<ScriptReferrer>,
 }
@@ -1161,7 +1166,15 @@ impl Child {
     }
 
     #[doc(hidden)] // interno de sillar-webapi
-    pub fn send(&self, m: Up) {
+    pub fn send(&self, mut m: Up) {
+        // Lo que sale a la red desde un origen opaco lo dice, venga de este worker o de uno suyo.
+        if self.opaque_origin {
+            match &mut m {
+                Up::Fetch(_, r) => r.opaque_origin = true,
+                Up::WsOpen(_, r) => r.opaque_origin = true,
+                _ => {}
+            }
+        }
         self.pending.fetch_add(1, Ordering::SeqCst);
         if self.up.send((self.id, m)).is_err() {
             self.pending.fetch_sub(1, Ordering::SeqCst);
@@ -1387,10 +1400,10 @@ pub(crate) fn finalized(cx: &Cx, data: &[u64]) {
 }
 /// Aviso, en el documento dueno, de una redireccion de un worker que corto el navegador.
 #[doc(hidden)] // interno de sillar-webapi
-pub fn report_blocked(cx: &Cx, id: RequestId, blocked: &str) {
+pub fn report_blocked(cx: &Cx, id: RequestId, blocked: &str, requested: &str) {
     let dest = cx.wk.parent.borrow().as_ref().and_then(|p| p.routes.get(&id)).map(|r| r.2);
     if let Some((directive, names)) = dest.map(sillar_webapi_host::csp::destination_directive) {
-        crate::csp::report_blocked_as(cx, blocked, directive, names);
+        crate::csp::report_blocked_as(cx, blocked, requested, directive, names);
     }
 }
 

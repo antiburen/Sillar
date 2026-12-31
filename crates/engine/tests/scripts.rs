@@ -810,7 +810,7 @@ fn preloaded_script_redirected_to_a_blocked_origin_does_not_run() {
     assert_eq!(lists.len(), 1, "{lists:?}");
     let logs = t.logs();
     assert!(logs.contains(&"a") && !logs.contains(&"malo"), "{logs:?}");
-    assert!(logs.contains(&"csp script-src-elem https://evil.test") && logs.contains(&"error b"), "{logs:?}");
+    assert!(logs.contains(&"csp script-src-elem https://ok.test/b.js") && logs.contains(&"error b"), "{logs:?}");
 }
 
 /// Con `script-src 'nonce-n' https://ok.test`, un script sin nonce se adelanta con las mismas
@@ -836,7 +836,7 @@ fn preload_without_the_elements_lists_is_not_adopted() {
     assert!(asked.iter().any(|l| l.as_ref().is_some_and(|l| l.iter().any(|x| x.iter().any(|s| s == "https://ok.test")))), "{asked:?}");
     let logs = t.logs();
     assert!(logs.contains(&"a") && !logs.contains(&"malo"), "{logs:?}");
-    assert!(logs.contains(&"csp script-src-elem https://evil.test") && logs.contains(&"error"), "{logs:?}");
+    assert!(logs.contains(&"csp script-src-elem https://ok.test/redir") && logs.contains(&"error"), "{logs:?}");
 }
 
 /// Un script inyectado sin nonce (marcado colgante) que la CSP negaria no se adelanta mientras

@@ -24,7 +24,8 @@ las reglas de una petición (partición, HSTS, contenido mixto, red local), solo
 documento (8 conexiones y 16 nombres). Como en Chrome, la CSP no los limita. Van en hilos propios (6 a la vez por cliente,
 sin cola; no se hacen con los hilos de peticiones casi llenos), con plazo de 10 s, y se cortan al irse el documento.
 Como en Chrome, las conexiones con credenciales y sin ellas no se comparten (tampoco la del preflight), y un
-`preconnect` con `crossorigin` prepara la de las peticiones sin credenciales.
+`preconnect` con `crossorigin` prepara la de las peticiones sin credenciales. La reanudación de sesiones TLS se separa
+igual: cada cliente, sitio de arriba y modo de credenciales tiene las suyas, y borrar las cookies las olvida.
 
 Resource Timing (`timing.rs`): cada respuesta lleva sus tiempos (DNS, conexión, TLS, petición, primer byte, redirecciones)
 y el fin lleva los tamaños (`transferSize` = cuerpo codificado + 300, la constante del estándar; 0 si vino de la caché).
@@ -148,8 +149,9 @@ origen (la propia respuesta no se guarda) y, si es del sitio de arriba, sus pág
 respuestas guardadas para repetir un formulario. `"storage"`: service workers, IndexedDB, Cache Storage, `localStorage` y
 `sessionStorage`. `"*"` es todo; lo que no se conoce, `executionContexts` incluido (Chrome tampoco lo atiende), se salta.
 La respuesta no se entrega hasta que está borrado, así que su documento no ve lo viejo ni pierde lo que escriba; el hilo de
-red espera al principal como mucho 30 s. Límite: la partición de la caché HTTP es solo el sitio de arriba, así que un
-marco de A dentro de B dentro de A comparte la de A.
+red espera al principal como mucho 30 s. La caché HTTP se parte por el sitio de arriba y, en lo que no es un documento,
+además por el sitio de quien pide si es otro. Límite: se mira quien pide y no toda la cadena de marcos, así que un marco
+de A dentro de B dentro de A comparte la de A.
 
 Huella de red frente a Google /search (experimento del 2026-12-21; nada de esto está en el código): Chrome sin cabeza
 desde el mismo equipo obtiene resultados; Sillar va a `/sorry`, también con la cabecera, el orden y las Client Hints de

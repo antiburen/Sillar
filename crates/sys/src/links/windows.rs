@@ -1,4 +1,5 @@
-//! Windows: las llamadas de siempre. [`open_resolved`] mira ademas donde esta lo que abrio.
+//! Windows: las llamadas de siempre, con la carpeta abierta mientras duran (nadie la renombra ni la
+//! borra) y mirando donde esta lo que se abrio.
 
 use super::Pinned;
 use std::fs::File;
@@ -11,6 +12,10 @@ use std::path::{Path, PathBuf};
 /// El ultimo tramo, si es un enlace, se abre el y no su destino.
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+/// Para abrir una carpeta.
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+/// Se deja leer y escribir a los demas, no borrar ni renombrar.
+const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
 /// Lo mas largo que es una ruta, en unidades UTF-16.
 const MAX_PATH_UNITS: usize = 32_768;
 
@@ -52,14 +57,25 @@ pub(super) fn open_resolved(path: &Path) -> io::Result<File> {
     if !meta.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "no es un archivo"));
     }
-    if final_path(&file)?.as_os_str() != path.as_os_str() {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "no es el archivo que se comprobo"));
-    }
+    is_at(&file, path)?;
     Ok(file)
 }
 
+/// Lo abierto ha de estar justo en `path`.
+pub(super) fn is_at(file: &File, path: &Path) -> io::Result<()> {
+    if final_path(file)?.as_os_str() != path.as_os_str() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "no es el archivo que se comprobo"));
+    }
+    Ok(())
+}
+
+/// Mientras la carpeta este abierta sin compartir el borrado, ni ella ni las de encima se pueden
+/// renombrar ni cambiar por una union; al abrirla se mira que sea la de `path`.
 pub(super) fn pin(path: &Path) -> io::Result<Pinned> {
-    Ok(Pinned { path: path.to_path_buf(), _folder: None })
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let folder = File::options().read(true).share_mode(FILE_SHARE_READ_WRITE).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(parent)?;
+    is_at(&folder, parent)?;
+    Ok(Pinned { path: path.to_path_buf(), _folder: Some(folder) })
 }
 
 pub(super) fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {

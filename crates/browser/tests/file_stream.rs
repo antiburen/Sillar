@@ -378,6 +378,7 @@ fn renderer_main() -> ! {
                     }
                     (2, Some((file, len))) => {
                         send(&ToBrowser::Fetch {
+                            opaque_origin: false,
                             page,
                             doc,
                             request: 7,

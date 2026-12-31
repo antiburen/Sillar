@@ -161,7 +161,7 @@ impl Waits {
                 w.answer.body_timing = body;
                 w.end = Some(End::Done(error.is_none()));
             }),
-            T::NetBlocked { page, request, blocked } if ours(request) => self.with(page, request, |w| w.answer.blocked = Some(blocked)),
+            T::NetBlocked { page, request, blocked, .. } if ours(request) => self.with(page, request, |w| w.answer.blocked = Some(blocked)),
             T::UploadCredit { page, request, bytes } if ours(request) => self.with(page, request, |w| w.credit = w.credit.saturating_add(bytes as usize)),
             // Nadie pide el avance de estas subidas.
             T::UploadSent { request, .. } if ours(request) => None,

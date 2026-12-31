@@ -130,6 +130,7 @@ FrameLayout:: fn chroma_rows(&self) -> usize
 FrameLayout:: fn new(width: u32, height: u32) -> Option<FrameLayout>
 FrameLayout:: fn stride(&self) -> usize
 FrameLayout:: fn total_len(&self) -> usize
+FrameLayout:: fn unpublish(&self, mem: &impl SharedBytes)
 FrameReader:: fn begin(&mut self) -> Option<(usize, FrameInfo)>
 FrameReader:: fn intact(&self, slot: usize, serial: u32) -> bool
 FrameReader:: fn layout(&self) -> FrameLayout

@@ -498,6 +498,8 @@ pub struct WsOpen {
     pub worker: u32,
     pub url: String,
     pub protocols: Vec<String>,
+    /// Ver [`FetchRequest::opaque_origin`].
+    pub opaque_origin: bool,
 }
 
 /// Mensaje que la pagina envia por una conexion.
@@ -579,6 +581,9 @@ pub struct FetchRequest {
     pub progress: bool,
     /// Archivos elegidos que van dentro del cuerpo.
     pub files: Vec<FileSpan>,
+    /// La pide un worker de origen opaco (`data:`): el integrador la trata como de ese origen, no
+    /// como del documento que lo creo.
+    pub opaque_origin: bool,
 }
 
 /// Lo que una peticion dice de su referente. El integrador no se fia de `source`.
@@ -1334,7 +1339,7 @@ pub trait Host {
 
     /// En un worker de modulo: su politica niega una importacion estatica (con `redirected`,
     /// adonde redirige). Lo avisa quien lo creo.
-    fn refused_import(&mut self, _url: &str, _redirected: bool) {}
+    fn refused_import(&mut self, _url: &str, _from: Option<&str>) {}
 
     // ---- consola y dialogos ----
     /// `source` y `line` situan el mensaje (vacio y 0 si no se conocen).

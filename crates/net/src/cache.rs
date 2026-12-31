@@ -187,7 +187,8 @@ impl CachedResponse {
     }
 }
 
-/// Clave: particion (sitio de nivel superior) + URL sin fragmento; las peticiones sin credenciales
+/// Clave: particion (sitio de nivel superior y, detras de `^`, el de quien pide si es otro) + URL
+/// sin fragmento; las peticiones sin credenciales
 /// van aparte (`-` delante), como `SplitCacheByIncludeCredentials` de Chrome: una respuesta
 /// personalizada con cookies nunca llega a quien pidio sin ellas (COEP `credentialless`).
 pub fn cache_key(partition: &str, url: &str, credentials: bool) -> String {
@@ -576,7 +577,7 @@ impl HttpCache {
     pub(crate) fn clear_origin(&self, partition: &str, origin: &sillar_url::Origin) {
         self.clear_where(false, |key, _| {
             let Some((part, url)) = key.split_once(' ') else { return false };
-            part.strip_prefix('-').unwrap_or(part) == partition && sillar_url::Url::parse(url).is_ok_and(|u| u.origin() == *origin)
+            part.strip_prefix('-').unwrap_or(part).split('^').next() == Some(partition) && sillar_url::Url::parse(url).is_ok_and(|u| u.origin() == *origin)
         });
     }
 

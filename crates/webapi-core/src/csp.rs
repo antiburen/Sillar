@@ -178,54 +178,54 @@ pub fn check_connect(cx: &Cx, url: &Url) -> bool {
     check(cx, "connect-src", url.as_str(), |p| p.allows_connect(url, &doc))
 }
 
-/// Como [`check_connect`] para el destino de una redireccion desde `requested`: si cambia de
-/// origen, el aviso solo lleva el origen del destino (`blockedURI`), como el estandar.
+/// Como [`check_connect`] para el destino de una redireccion desde `requested`: el aviso lleva
+/// la URL pedida (`blockedURI`), como el estandar.
 #[doc(hidden)] // interno de sillar-webapi
 pub fn check_redirect(cx: &Cx, url: &Url, requested: &str) -> bool {
     let doc = crate::page::policy_url(cx);
-    let same = Url::parse(requested).is_ok_and(|r| r.origin().same_origin(&url.origin()));
-    let blocked = if same { url.as_str().to_string() } else { url.origin().serialize() };
-    check(cx, "connect-src", &blocked, |p| p.allows_connect(url, &doc))
+    check(cx, "connect-src", &sillar_webapi_host::csp::report_url(requested), |p| p.allows_connect(url, &doc))
 }
 
 /// La URL final de un script externo (o modulo) redirigido cumple `script-src` con el nonce de
 /// su elemento: las politicas que lo admiten por nonce o con `'strict-dynamic'` no miran la URL;
-/// las demas la comparan sin camino, como tras cualquier redireccion. Si no, avisa (con el
-/// origen del destino) y devuelve `false`.
+/// las demas la comparan sin camino, como tras cualquier redireccion. Si no, avisa (con la URL
+/// pedida, `requested`) y devuelve `false`.
 #[doc(hidden)] // interno de sillar-webapi
-pub fn check_script_redirect(cx: &Cx, url: &str, nonce: &str) -> bool {
+pub fn check_script_redirect(cx: &Cx, url: &str, requested: &str, nonce: &str) -> bool {
     let Ok(u) = Url::parse(url) else { return true };
     let doc = crate::page::policy_url(cx);
-    check(cx, "script-src-elem", &u.origin().serialize(), |p| {
+    check(cx, "script-src-elem", &sillar_webapi_host::csp::report_url(requested), |p| {
         p.script_url_list(nonce).is_none_or(|l| sillar_webapi_host::csp::redirect_allowed(&[l.to_vec()], &u, &doc))
     })
 }
 
 /// Como [`check_script_redirect`] para el grafo de un worker de modulo (`worker-src`).
 #[doc(hidden)] // interno de sillar-webapi
-pub fn check_worker_redirect(cx: &Cx, u: &Url) -> bool {
+pub fn check_worker_redirect(cx: &Cx, u: &Url, requested: &str) -> bool {
     let doc = crate::page::policy_url(cx);
-    check(cx, "worker-src", &u.origin().serialize(), |p| p.worker_list().is_none_or(|l| sillar_webapi_host::csp::redirect_allowed(&[l.to_vec()], u, &doc)))
+    check(cx, "worker-src", &sillar_webapi_host::csp::report_url(requested), |p| {
+        p.worker_list().is_none_or(|l| sillar_webapi_host::csp::redirect_allowed(&[l.to_vec()], u, &doc))
+    })
 }
 
 /// Una importacion estatica de un worker de modulo (HTML la pide con los ajustes de quien lo
 /// creo): el worker solo la decide, y el aviso lo da quien lo creo, con [`report_worker_import`].
 #[doc(hidden)] // interno de sillar-webapi
-pub fn check_worker_import(cx: &Cx, u: &Url, redirected: bool) -> bool {
+pub fn check_worker_import(cx: &Cx, u: &Url, from: Option<&str>) -> bool {
     let doc = crate::page::policy_url(cx);
     let policies = cx.page.borrow().scripts.policies.clone();
-    let verdict = sillar_webapi_host::csp::evaluate(&policies, |p| worker_import_allowed(p, u, &doc, redirected));
+    let verdict = sillar_webapi_host::csp::evaluate(&policies, |p| worker_import_allowed(p, u, &doc, from.is_some()));
     if !verdict.violated.is_empty() {
-        cx.host().refused_import(u.as_str(), redirected);
+        cx.host().refused_import(u.as_str(), from);
     }
     verdict.allowed
 }
 
 #[doc(hidden)] // interno de sillar-webapi
-pub fn report_worker_import(cx: &Cx, u: &Url, redirected: bool) {
+pub fn report_worker_import(cx: &Cx, u: &Url, from: Option<&str>) {
     let doc = crate::page::policy_url(cx);
-    let blocked = if redirected { u.origin().serialize() } else { u.as_str().to_string() };
-    check(cx, "worker-src", &blocked, |p| worker_import_allowed(p, u, &doc, redirected));
+    let blocked = from.map_or_else(|| u.as_str().to_string(), sillar_webapi_host::csp::report_url);
+    check(cx, "worker-src", &blocked, |p| worker_import_allowed(p, u, &doc, from.is_some()));
 }
 
 fn worker_import_allowed(p: &Policy, u: &Url, doc: &Url, redirected: bool) -> bool {
@@ -233,19 +233,19 @@ fn worker_import_allowed(p: &Policy, u: &Url, doc: &Url, redirected: bool) -> bo
 }
 
 /// Aviso de una redireccion que el integrador no siguio por `connect-src`. `blocked` llega del
-/// navegador y solo puede ser un origen: si trae mas (camino, consulta), se queda en su origen.
+/// navegador y solo sirve para saber que politica la niega: el aviso lleva la URL `requested`.
 #[doc(hidden)] // interno de sillar-webapi
-pub fn report_redirect_blocked(cx: &Cx, blocked: &str) {
-    report_blocked_as(cx, blocked, "connect-src", CONNECT);
+pub fn report_redirect_blocked(cx: &Cx, blocked: &str, requested: &str) {
+    report_blocked_as(cx, blocked, requested, "connect-src", CONNECT);
 }
 
 /// Como [`report_redirect_blocked`] con otra directiva (`names`, la efectiva y sus respaldos).
 #[doc(hidden)] // interno de sillar-webapi
-pub fn report_blocked_as(cx: &Cx, blocked: &str, directive: &'static str, names: &[&str]) {
+pub fn report_blocked_as(cx: &Cx, blocked: &str, requested: &str, directive: &'static str, names: &[&str]) {
     let Some(url) = sillar_webapi_host::csp::blocked_origin(blocked) else { return };
     let policies = cx.page.borrow().scripts.policies.clone();
     let p = sillar_webapi_host::csp::blocking_policy(&policies, names, &url, &crate::page::policy_url(cx));
-    report(cx, directive, url.origin().serialize(), &p.cloned().unwrap_or_default());
+    report(cx, directive, sillar_webapi_host::csp::report_url(requested), &p.cloned().unwrap_or_default());
 }
 
 /// Archivo, linea y columna del guion del que sale un aviso.

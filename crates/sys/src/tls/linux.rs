@@ -165,6 +165,16 @@ fn first_bundle<P: AsRef<Path>>(paths: &[P]) -> io::Result<Vec<u8>> {
     Err(io::Error::new(io::ErrorKind::NotFound, "no hay fichero de raices en las rutas conocidas"))
 }
 
+/// Sin TLS del sistema no hay sesiones suyas que separar.
+#[derive(Clone)]
+pub(super) struct Sessions;
+
+impl Sessions {
+    pub(super) fn new() -> Result<Sessions, TlsError> {
+        Ok(Sessions)
+    }
+}
+
 /// No se puede crear ninguno.
 pub(super) struct TlsStream<S> {
     never: Infallible,
@@ -174,6 +184,10 @@ pub(super) struct TlsStream<S> {
 impl<S: Read + Write> TlsStream<S> {
     pub(super) fn connect(_stream: S, _server_name: &str, _alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
         Err(TlsError::Protocol(UNAVAILABLE))
+    }
+
+    pub(super) fn connect_in(stream: S, server_name: &str, alpn: &[&[u8]], _sessions: &Sessions) -> Result<TlsStream<S>, TlsError> {
+        Self::connect(stream, server_name, alpn)
     }
 
     pub(super) fn info(&self) -> &ConnectionInfo {

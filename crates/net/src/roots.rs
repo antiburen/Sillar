@@ -39,6 +39,9 @@ fn anchors_from(files: std::io::Result<TrustFiles>) -> Result<TrustAnchors, NetE
     let files = files.map_err(|e| NetError::Config(format!("no se pueden leer las autoridades de certificacion del sistema: {e}")))?;
     let list = roots::List::decode(roots::BUILTIN).ok_or_else(|| NetError::Config("la lista propia de autoridades no se lee".into()))?;
     let anchors = roots::trust_anchors(&list, &files);
+    if anchors.is_unreadable() {
+        return Err(NetError::Config("un certificado marcado como no fiable por el sistema no se puede leer".into()));
+    }
     if anchors.is_empty() {
         return Err(NetError::Config("el sistema no deja ninguna autoridad de certificacion en la que confiar".into()));
     }

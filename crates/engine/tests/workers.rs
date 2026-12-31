@@ -150,8 +150,8 @@ fn browser_cut_worker_redirects_are_reported() {
     );
     wait_title(&mut t, "cortado,error");
     let errors = t.errors();
-    assert!(errors.iter().any(|e| e.contains("'https://s.test'") && e.contains("\"worker-src\"")), "{errors:?}");
-    assert!(errors.iter().any(|e| e.contains("'https://c.test'") && e.contains("\"connect-src\"")), "{errors:?}");
+    assert!(errors.iter().any(|e| e.contains("'https://example.test/dir/r.js'") && e.contains("\"worker-src\"")), "{errors:?}");
+    assert!(errors.iter().any(|e| e.contains("'https://example.test/dir/d.txt'") && e.contains("\"connect-src\"")), "{errors:?}");
 }
 
 /// Con `'strict-dynamic'` en la lista que rige los workers (aqui `script-src`, sin `worker-src`),

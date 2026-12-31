@@ -383,6 +383,7 @@ pub(crate) struct Inner {
     /// Avisa al integrador de que hay algo que recoger (ver [`Client::on_data_clear`]).
     collector: Mutex<Option<Collector>>,
     pub preflight: Mutex<Vec<PreflightEntry>>,
+    pub(crate) tls_contexts: crate::tls::TlsContexts,
     /// Client Hints de alta entropia que pidio cada origen con `Accept-CH`.
     pub accept_ch: crate::client_hints::AcceptCh,
     last_save: Mutex<Instant>,
@@ -549,6 +550,7 @@ impl Client {
                 cleared: Mutex::default(),
                 collector: Mutex::default(),
                 preflight: Mutex::new(Vec::new()),
+                tls_contexts: Default::default(),
                 accept_ch: Default::default(),
                 last_save: Mutex::new(Instant::now()),
                 persist_dir,
@@ -712,6 +714,11 @@ impl Client {
 
     pub fn hsts(&self) -> &HstsStore {
         &self.inner.hsts
+    }
+
+    /// Ninguna conexion nueva reanuda una sesion TLS de antes (al borrar las cookies).
+    pub fn forget_tls_sessions(&self) {
+        self.inner.tls_contexts.forget();
     }
 
     /// Olvida las preferencias de Client Hints (`Accept-CH`) de los origenes del filtro. Van con

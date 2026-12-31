@@ -130,6 +130,7 @@ TrustAnchors:: fn from_pem(pem: &[u8]) -> TrustAnchors
 TrustAnchors:: fn has_ct_logs(&self) -> bool
 TrustAnchors:: fn impose_names(&mut self, spki: &[u8], constraints: &'static [u8])
 TrustAnchors:: fn is_empty(&self) -> bool
+TrustAnchors:: fn is_unreadable(&self) -> bool
 TrustAnchors:: fn len(&self) -> usize
 TrustAnchors:: fn new() -> TrustAnchors
 TrustAnchors:: fn public_len(&self) -> usize

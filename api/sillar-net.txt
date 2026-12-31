@@ -34,6 +34,7 @@ Client:: fn fetch_for(&self, group: u64, request: Request) -> Fetch
 Client:: fn flush(&self) -> Result<(), NetError>
 Client:: fn follow_supplied(&self, request: Request, status: u16, location: &str) -> Result<Box<Request>, NetError>
 Client:: fn forget_logins(&self)
+Client:: fn forget_tls_sessions(&self)
 Client:: fn has_login(&self, url: &sillar_url::Url, realm: &str) -> bool
 Client:: fn hold_cookies(&self)
 Client:: fn hsts(&self) -> &HstsStore

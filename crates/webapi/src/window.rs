@@ -898,10 +898,10 @@ impl Window {
 
     /// El integrador no siguio una redireccion de la peticion `id` porque la CSP (`connect-src`)
     /// niega su destino; `blocked` es su origen. Despues llega su [`Window::fetch_finished`].
-    pub fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str) {
-        let blocked = blocked.to_string();
+    pub fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str, requested: &str) {
+        let (blocked, requested) = (blocked.to_string(), requested.to_string());
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = sillar_webapi_net::on_blocked(cx, rt, id, &blocked);
+            let _ = sillar_webapi_net::on_blocked(cx, rt, id, &blocked, &requested);
         };
         match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => drop(self.in_blank(c, run)),

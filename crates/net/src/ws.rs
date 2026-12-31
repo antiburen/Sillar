@@ -33,6 +33,8 @@ pub const MAX_SOCKETS: usize = 512;
 pub const MAX_QUEUED_OUT: usize = 16 << 20;
 /// Bytes recibidos y aun sin entregar con los que se deja de leer del socket.
 pub const MAX_QUEUED_IN: usize = 16 << 20;
+/// Lo que cuenta cada mensaje en cola ademas de sus bytes: uno vacio tambien ocupa.
+const QUEUED_MESSAGE_COST: usize = 128;
 /// Con el total de `Config::max_ws_held` pasado, una conexion a medias de un mensaje solo falla si
 /// ella sola guarda mas que esto.
 const SMALL_HELD: usize = 1 << 20;
@@ -247,10 +249,10 @@ impl WebSocket {
     fn track(&mut self, ev: WsEvent) -> WsEvent {
         match &ev {
             WsEvent::Text(s) => {
-                self.ctl.sh.in_bytes.fetch_sub(s.len(), Ordering::AcqRel);
+                self.ctl.sh.in_bytes.fetch_sub(s.len() + QUEUED_MESSAGE_COST, Ordering::AcqRel);
             }
             WsEvent::Binary(b) => {
-                self.ctl.sh.in_bytes.fetch_sub(b.len(), Ordering::AcqRel);
+                self.ctl.sh.in_bytes.fetch_sub(b.len() + QUEUED_MESSAGE_COST, Ordering::AcqRel);
             }
             WsEvent::Closed { .. } => self.finished = true,
             _ => {}
@@ -375,6 +377,7 @@ fn run(inner: Arc<Inner>, req: WsRequest, cmds: Receiver<Cmd>, waker: Arc<Waker>
         deflate: neg.deflate,
         tx,
         sh,
+        pong: None,
         sent_close: None,
         waker,
         held,
@@ -456,7 +459,9 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
     let tcp = open()?;
     check_cancel(sh)?;
     let mut stream = if https {
-        crate::tls::handshake(tcp, &bare, &[b"http/1.1"], cfg.own_tls13, cfg.tls_apart, || {
+        let top = req.top_level_site.clone().unwrap_or_else(|| Site::from_url(&url));
+        let sessions = if cfg.tls_apart { None } else { inner.tls_contexts.of(top.serialize(), req.credentials) };
+        crate::tls::handshake(tcp, &bare, &[b"http/1.1"], cfg.own_tls13, sessions, || {
             check_cancel(sh)?;
             open()
         })?
@@ -591,6 +596,8 @@ struct Session {
     deflate: bool,
     tx: Sender<WsEvent>,
     sh: Arc<Shared>,
+    /// El contenido del ultimo `Ping` sin contestar.
+    pong: Option<Vec<u8>>,
     /// Cuando se envio el cierre.
     sent_close: Option<Instant>,
     /// Con lo que duerme: lo despiertan las ordenes y el corte.
@@ -626,7 +633,8 @@ impl Session {
     fn drain_readable(&mut self) {
         let mut buf = [0u8; 16 * 1024];
         for _ in 0..64 {
-            if self.sh.in_bytes.load(Ordering::Acquire) > MAX_QUEUED_IN {
+            // Lo leido y sin atender cuenta igual que lo que espera a la pagina.
+            if self.sh.in_bytes.load(Ordering::Acquire) + self.reader.buffered() > MAX_QUEUED_IN {
                 return;
             }
             match self.stream.read_now(&mut buf) {
@@ -723,6 +731,12 @@ impl Session {
                     Err(v) => return self.violation(v),
                 }
             }
+            if let Some(payload) = self.pong.take()
+                && self.sent_close.is_none()
+                && let Err(e) = self.write_frame(fr::OP_PONG, true, &payload)
+            {
+                return self.fail(e);
+            }
             let partial = self.reader.buffered() + self.asm.buffered();
             let queued = self.sh.in_bytes.load(Ordering::Acquire);
             let full = self.held.set(partial + queued, self.max_held);
@@ -768,12 +782,10 @@ impl Session {
     /// Atiende una trama. `Some(fin)` si la conexion acaba aqui.
     fn frame(&mut self, f: Frame) -> Option<Option<WsEvent>> {
         match f.opcode {
+            // RFC 6455, 5.5.3: con varios por contestar basta el `Pong` del ultimo. Se escribe
+            // cuando lo recibido esta atendido, no en medio.
             fr::OP_PING => {
-                if self.sent_close.is_none()
-                    && let Err(e) = self.write_frame(fr::OP_PONG, true, &f.payload)
-                {
-                    return Some(self.fail(e));
-                }
+                self.pong = Some(f.payload);
                 None
             }
             fr::OP_PONG => None,
@@ -797,11 +809,11 @@ impl Session {
                     }
                     let ev = match m {
                         Message::Text(s) => {
-                            self.sh.in_bytes.fetch_add(s.len(), Ordering::AcqRel);
+                            self.sh.in_bytes.fetch_add(s.len() + QUEUED_MESSAGE_COST, Ordering::AcqRel);
                             WsEvent::Text(s)
                         }
                         Message::Binary(b) => {
-                            self.sh.in_bytes.fetch_add(b.len(), Ordering::AcqRel);
+                            self.sh.in_bytes.fetch_add(b.len() + QUEUED_MESSAGE_COST, Ordering::AcqRel);
                             WsEvent::Binary(b)
                         }
                     };

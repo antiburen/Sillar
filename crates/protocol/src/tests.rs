@@ -493,6 +493,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::Console { page: 1, doc: 2, level: ConsoleLevel::Warning, message: "m".into(), source: "s".into(), line: 3 },
         ToBrowser::PermissionRequest { page: 1, doc: 2, request: 1, kind: PermissionKind::Geolocation },
         ToBrowser::Fetch {
+            opaque_origin: false,
             page: 1,
             doc: 2,
             request: 1,
@@ -659,7 +660,15 @@ fn samples_to_browser() -> Vec<ToBrowser> {
             opener: true,
             referrer_policy: ReferrerPolicy::Origin,
         },
-        ToBrowser::WsOpen { page: 1, doc: 2, socket: 3, worker: 4, url: "wss://a.example/s".into(), protocols: vec!["a".into(), "b".into()] },
+        ToBrowser::WsOpen {
+            opaque_origin: false,
+            page: 1,
+            doc: 2,
+            socket: 3,
+            worker: 4,
+            url: "wss://a.example/s".into(),
+            protocols: vec!["a".into(), "b".into()],
+        },
         ToBrowser::WsSend { page: 1, doc: 2, socket: 3, binary: false, data: Bytes(b"hola".to_vec()) },
         ToBrowser::WsClose { page: 1, doc: 2, socket: 3, code: Some(1000), reason: "adios".into() },
         ToBrowser::WsClose { page: 1, doc: 2, socket: 3, code: None, reason: String::new() },
@@ -1090,7 +1099,8 @@ fn idb_chunks_are_bounded() {
 
 #[test]
 fn websocket_messages_are_bounded() {
-    let open = |url: &str, protocols: Vec<String>| ToBrowser::WsOpen { page: 1, doc: 1, socket: 1, worker: 0, url: url.into(), protocols };
+    let open =
+        |url: &str, protocols: Vec<String>| ToBrowser::WsOpen { opaque_origin: false, page: 1, doc: 1, socket: 1, worker: 0, url: url.into(), protocols };
     assert!(open("wss://a.example/", vec!["chat".into()]).validate().is_ok());
     assert!(open("", vec![]).validate().is_err());
     assert!(open("wss://a.example/", vec!["a b".into()]).validate().is_err(), "espacio en un subprotocolo");

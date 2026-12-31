@@ -951,6 +951,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     let (body, files) = wire_body(body);
     let (head_only, integrity_asked) = (matches!(method.as_str(), "HEAD" | "CONNECT"), !integrity.trim().is_empty());
     let id = cx.host().fetch(FetchRequest {
+        opaque_origin: false,
         url,
         method,
         headers,
@@ -1190,14 +1191,14 @@ fn fail_by_csp(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
 /// El integrador no siguio una redireccion de la peticion `id` porque `connect-src` niega su
 /// destino (`blocked`, solo su origen): se avisa y la peticion falla.
 #[doc(hidden)] // interno de sillar-webapi
-pub fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str) -> Res<()> {
+pub fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str, requested: &str) -> Res<()> {
     let beacon = {
         let mut p = cx.page.borrow_mut();
         let i = p.net.beacons.iter().position(|b| b.0 == id);
         i.and_then(|i| p.net.beacons.remove(i)).is_some()
     };
     if beacon {
-        crate::csp::report_redirect_blocked(cx, blocked);
+        crate::csp::report_redirect_blocked(cx, blocked, requested);
         return Ok(());
     }
     if !cx.page.borrow().net.inflight.contains_key(&id) {
@@ -1205,14 +1206,14 @@ pub fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str) -> Re
         // fin de la peticion, que sigue.
         let script = cx.page.borrow().scripts.fetches.contains_key(&id);
         match crate::modules::transfer_is_json(cx, id) {
-            Some(true) => crate::csp::report_redirect_blocked(cx, blocked),
-            Some(false) => crate::csp::report_blocked_as(cx, blocked, "script-src-elem", crate::csp::SCRIPT),
-            None if script => crate::csp::report_blocked_as(cx, blocked, "script-src-elem", crate::csp::SCRIPT),
-            None => crate::worker::report_blocked(cx, id, blocked),
+            Some(true) => crate::csp::report_redirect_blocked(cx, blocked, requested),
+            Some(false) => crate::csp::report_blocked_as(cx, blocked, requested, "script-src-elem", crate::csp::SCRIPT),
+            None if script => crate::csp::report_blocked_as(cx, blocked, requested, "script-src-elem", crate::csp::SCRIPT),
+            None => crate::worker::report_blocked(cx, id, blocked, requested),
         }
         return Ok(());
     }
-    crate::csp::report_redirect_blocked(cx, blocked);
+    crate::csp::report_redirect_blocked(cx, blocked, requested);
     fail_by_csp(cx, rt, id)
 }
 
@@ -1646,6 +1647,7 @@ fn xhr_send_sync(
     } else if u.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https")) {
         let (body, files) = wire_body(body);
         let req = FetchRequest {
+            opaque_origin: false,
             url: url.clone(),
             method,
             headers,
@@ -1675,7 +1677,7 @@ fn xhr_send_sync(
             (crate::areas::areas().perf_waited)(cx, rt, RequestId::MAX, &r)?;
         }
         if let Some(blocked) = &r.blocked {
-            crate::csp::report_redirect_blocked(cx, blocked);
+            crate::csp::report_redirect_blocked(cx, blocked, url.as_str());
         }
         // Solo quien puso `timeout` sabe de plazos; en la ventana no se puede poner.
         if r.timed_out && !window {
@@ -1842,6 +1844,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = if u.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https")) {
         let (body, files) = wire_body(body);
         cx.host().fetch(FetchRequest {
+            opaque_origin: false,
             url,
             method,
             headers,
@@ -2688,6 +2691,7 @@ pub fn send_beacon(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     }
     let (body, files) = wire_body(body);
     let req = FetchRequest {
+        opaque_origin: false,
         url: url.as_str().to_string(),
         method: "POST".into(),
         headers,
